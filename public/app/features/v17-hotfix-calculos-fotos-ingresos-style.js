@@ -483,10 +483,17 @@
       root.appendChild(tools);
       if(!rows.length){const empty=document.createElement('div');empty.className='hint';empty.textContent='Sin datos.';root.appendChild(empty);return;}
       let total=0;
+      // Calcular una vez por render, nunca una búsqueda completa por cada fila.
+      const pendingByDonationKey=new Map(detailedRowsFromState().filter(r=>r.donated).map(r=>[up(cleanLabel(r.key||r.label||'')),!!r.deliveryPending]));
       rows.forEach(r=>{
         const label=rowKey(r); if(!label)return;
         total+=Number(r.v||0);
-        const pending=!!r.pending; const donated=!!r.donated; const donationPending=donated&&!!r.deliveryPending; const attention=pending||donationPending; const attachable=!!r.attachable&&!pending&&!donated&&!!ticketToken(label);
+        const pending=!!r.pending;
+        const donated=!!r.donated||isDonationTicket(splitParts(label).slice(1).join(' | '));
+        const matchKey=up(cleanLabel(label));
+        const donationPending=donated && (!!r.deliveryPending || pendingByDonationKey.get(matchKey)===true);
+        const attention=pending||donationPending;
+        const attachable=!!r.attachable&&!pending&&!donated&&!!ticketToken(label);
         const src=attachable?imageFor(label):''; const rowTip=tipForRow(r,label);
         const detailPayload={
           label,
@@ -699,7 +706,11 @@
       #summaryTiendaTicket .ce-v17-gastos-corrientes .ce-hf10-label{color:#0f172a!important;font-weight:700!important;}
       #summaryTiendaTicket .ce-v17-gastos-corrientes .pill{background:#eef6ff!important;color:#0f172a!important;text-decoration:none!important;}
       #summaryTiendaTicket .ce-v17-pending .ce-hf10-label{color:#b91c1c!important;font-weight:950!important;}
-      #summaryTiendaTicket .ce-v17-donation-pending .ce-hf10-label,#summaryTiendaTicket .ce-v17-donation-pending .pill{color:#b91c1c!important;font-weight:950!important;text-decoration:none!important;}
+      /* 2026-12-02: distinguir la donación pendiente en toda la fila, también al reutilizar filas previas. */
+      #summaryTiendaTicket .summary-item.ce-v17-donation-pending{background:#fff1f2!important;border-color:#fecdd3!important;border-left:4px solid #dc2626!important;}
+      #summaryTiendaTicket .summary-item.ce-v17-donation-pending .ce-hf10-label,#summaryTiendaTicket .summary-item.ce-v17-donation-pending .pill{color:#b91c1c!important;font-weight:950!important;text-decoration:none!important;}
+      #summaryTiendaTicket .summary-item.ce-hf10-donation:not(.ce-v17-donation-pending){border-left:4px solid transparent!important;}
+
       #summaryTiendaTicket .ce-hf10-donation:not(.ce-v17-donation-pending) .ce-hf10-label,#summaryTiendaTicket .ce-hf10-donation:not(.ce-v17-donation-pending) .pill{color:#0f172a!important;text-decoration:none!important;}
       .ce-v17-rowdetail-modal.pending .ce-v17-rowdetail-head h3,.ce-v17-rowdetail-modal.pending .ce-v17-rowdetail-head p{color:#b91c1c!important;}
       .ce-v17-rowdetail-modal.pending .ce-v17-rowdetail-total{background:#fef2f2!important;color:#b91c1c!important;}
