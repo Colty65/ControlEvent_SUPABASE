@@ -21116,6 +21116,66 @@ async function v6GeminiDecision(packet,flowTrace,model,externalSignal,stage,mode
  return v61CallStrictStructuredOutput({packet,flowTrace,model,externalSignal,stage,mode});
 }
 
+// Informe integral v6.1: lectura transversal y acotada al evento; no ejecuta
+// escrituras ni delega los importes certificados a un generador de texto.
+// Esta ruta explícita complementa, sin alterar, las consultas conversacionales.
+function v61WantsFullReport(question=''){
+ const q=norm(question);
+ return /\b(informe|reporte|report)\b/.test(q) &&
+   (/\b(grafic|grafico|graficos|graficas|integral|completo|detallado|exhaustivo)\b/.test(q)||
+    ['compra','donacion','ingreso','conciliacion','ticket','linea de gestion'].filter(t=>q.includes(t)).length>=3);
+}
+function v61FullEventReport(state,eventId){
+ const ev=arr(state?.eventos).find(e=>trim(e?.id)===trim(eventId));
+ if(!ev)throw new Error('No hay un evento seleccionado para generar el informe integral.');
+ const c=compactState(state,eventId),s=arr(c.eventosResumen).find(x=>trim(x.id)===trim(eventId))||{};
+ const all=arr(state?.compras).filter(x=>trim(x?.eventId||x?.event_id)===trim(eventId));
+ const purchases=all.filter(x=>!isDonationTicket(ticketText(x))),donations=all.filter(x=>isDonationTicket(ticketText(x)));
+ const real=purchases.filter(x=>isRealizedPurchaseTicket(ticketText(x))),pending=purchases.filter(x=>!isRealizedPurchaseTicket(ticketText(x)));
+ const tickets=[...new Set(real.map(x=>ticketText(x)).filter(Boolean))];
+ const byProduct=new Map(),unresolvedTicketLines=real.filter(x=>!trim(ticketText(x))).length;
+ const byState=new Map(),byKind=new Map(),byDestination=new Map(),byStore=new Map();
+ const productMap=byId(state?.productos),storeMap=byId(state?.tiendas);
+ for(const row of donations){const situation=donationSituation(row),kind=ticketText(row),val=valueOfLine(row);
+  byState.set(situation,(byState.get(situation)||0)+1);byKind.set(kind,(byKind.get(kind)||0)+val);}
+ for(const row of all){const p=productMap.get(trim(row?.productoId||row?.producto_id))||{},dest=trim(p?.destino)||'Sin destino',val=valueOfLine(row),pn=trim(p?.nombre)||'Sin producto';
+  byDestination.set(dest,(byDestination.get(dest)||0)+val);byProduct.set(pn,(byProduct.get(pn)||0)+val);}
+ for(const row of purchases){const store=storeMap.get(trim(row?.tiendaId||row?.tienda_id))||{},name=trim(store?.nombre)||'Sin tienda';byStore.set(name,(byStore.get(name)||0)+valueOfLine(row));}
+ const taskRows=arr(state?.lgs).filter(x=>trim(x?.eventId||x?.event_id)===trim(eventId));
+ const milestoneRows=arr(state?.hitos).filter(x=>trim(x?.eventId||x?.event_id)===trim(eventId));
+ const tasksDone=taskRows.filter(x=>x?.cumplida===true).length,milestonesDone=milestoneRows.filter(x=>x?.cumplida===true).length;
+ const incomes=arr(state?.colaboradores).filter(x=>trim(x?.eventId||x?.event_id)===trim(eventId));
+ const incomeForms=arr(s.ingresosPorFormaPago).map(x=>{if(Array.isArray(x))return `${x[0]}: ${fmtSafe(x[1])}`;if(x&&typeof x==='object'){const k=trim(x.nombre||x.forma||x.label||x.key||x.tipo);const v=x.importe??x.total??x.valor??x.value;if(k)return `${k}: ${v==null?'sin importe':fmtSafe(v)}`;}return '';}).filter(Boolean);
+ function fmtSafe(x){return `${round(x,2).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})} €`;} 
+ const bank=state?._v6BankSnapshot,hasBank=trim(bank?.event_id)===trim(eventId);
+ const fmt=x=>`${round(x,2).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})} €`;
+ const pairs=(m,max=8)=>[...m.entries()].sort((a,b)=>b[1]-a[1]).slice(0,max);
+ const printedPairs=(m,unit='€')=>pairs(m,6).map(([k,v])=>`${k}: ${unit==='€'?fmt(v):v}`).join('; ')||'Sin registros';
+ const actual=round(num(s.ingresosTotal)-num(s.comprasReales),2),planned=round(actual-num(s.comprasPendientes),2);
+ const paragraphs=[
+ `INFORME INTEGRAL · ${trim(ev.titulo||ev.nombre)||'Evento'} · ${trim(ev.situacion)||'Estado sin informar'}`,
+ `Período: ${trim(ev.fechaIni)||'sin fecha inicial'} a ${trim(ev.fechaFin)||'sin fecha final'}. Datos consultados en Control Event. Importes de producto y donaciones no equivalen a dinero ingresado en banco.`,
+ `1. RESUMEN ECONÓMICO. Ingresos registrados: ${fmt(s.ingresosTotal)} (${incomes.length} registros de colaboradores). Compras realizadas: ${fmt(s.comprasReales)} (${real.length} líneas). Compras pendientes: ${fmt(s.comprasPendientes)} (${pending.length} líneas). Donaciones de producto valoradas: ${fmt(s.donacionesValor)} (${donations.length} líneas). Resultado ingresos menos compras realizadas: ${fmt(actual)}. Resultado operativo incluyendo compras pendientes: ${fmt(planned)}. Valoración de productos/compras y donaciones: ${fmt(s.valoracionEvento)}.`,
+ `2. INGRESOS. Socios: ${fmt(s.ingresosSocios)}; no socios y otros: ${fmt(s.ingresosNoSociosYOtros)}; importe obligatorio de socios: ${fmt(s.importeObligatorioSocios)}; aportación voluntaria: ${fmt(s.importeVoluntario)}. Entradas/unidades registradas: ${num(s.entradasTotal)}. Formas de pago: ${incomeForms.slice(0,10).join('; ')||'Sin desglose fiable'}.`,
+ `3. COMPRAS Y TICKETS. ${purchases.length} líneas de compra en total; ${real.length} realizadas y ${pending.length} previstas. ${tickets.length} identificadores de ticket/gasto distintos en las líneas realizadas; ${unresolvedTicketLines} líneas realizadas sin identificador de ticket legible. Productos de mayor valoración: ${printedPairs(byProduct)}. No equivale al número de imágenes de justificante; para ello se requiere el repositorio de documentos. Tiendas (importe previsto y realizado conjunto): ${printedPairs(byStore)}.`,
+ `4. DONACIONES DE PRODUCTO. ${donations.length} líneas; valoración estimada ${fmt(s.donacionesValor)}. Por tipo: ${printedPairs(byKind)}. Situación de entrega (número de líneas): ${printedPairs(byState,'cantidad')}. La valoración no se suma a ingresos monetarios.`,
+ `5. DESTINOS. Valor acumulado de compras y donaciones por destino (no son gastos bancarios): ${printedPairs(byDestination)}.`,
+ `6. LÍNEAS DE GESTIÓN. ${taskRows.length} LG registradas; ${tasksDone} marcadas como cumplidas y ${taskRows.length-tasksDone} pendientes. Hitos: ${milestoneRows.length}; cumplidos: ${milestonesDone}; pendientes: ${milestoneRows.length-milestonesDone}. LG pendientes (máximo 10): ${taskRows.filter(x=>x?.cumplida!==true).slice(0,10).map(x=>trim(x?.descripcion)||trim(x?.titulo)||trim(x?.nombre)||'LG sin descripción').join('; ')||'Ninguna'}.`,
+ hasBank?`7. CONCILIACIÓN BANCARIA. ${num(bank.bank_movement_count)} movimientos incluidos del evento; ${num(bank.bank_income_movement_count)} abonos por ${fmt(bank.bank_income_movement_total_amount)}. Abonos asociados: ${num(bank.bank_income_associated_movement_count)} (${fmt(bank.bank_income_associated_movement_amount)}); abonos conciliados: ${num(bank.bank_income_reconciled_movement_count)} (${fmt(bank.bank_income_reconciled_movement_amount)}). Justificantes de ingreso: ${num(bank.income_document_reconciled_count)}/${num(bank.income_document_count)} conciliados, ${num(bank.income_document_pending_count)} pendientes. Estado: ${trim(bank.bank_reconciliation_status)||'Sin estado'}. Esta fotografía bancaria procede del Cuadre Banco por evento; no presupone conciliación de todos los tickets de compra.`:'7. CONCILIACIÓN BANCARIA. No se dispone de una fotografía bancaria certificada para este evento; no se atribuyen ceros a datos desconocidos.',
+ `8. DOCUMENTACIÓN Y ALCANCE. La cifra de tickets es un recuento de identificadores presentes en líneas de compra, no una auditoría de ficheros. No se certifican aquí el número de imágenes de tickets, justificantes individuales de cada compra ni estados bancarios por movimiento sin el inventario documental correspondiente.`,
+ `9. PENDIENTES Y PRIORIDADES. Revisar ${pending.length} líneas de compra previstas (${fmt(s.comprasPendientes)}), ${donations.length-(byState.get('Entregada')||0)} líneas de donación no marcadas como entregadas y ${taskRows.length-tasksDone} LG pendientes. Las cantidades reflejan registros, no necesariamente operaciones independientes.`
+ ];
+ const charts=[
+  {title:'Ingresos y compras del evento',type:'bar',labels:['Ingresos','Compras realizadas','Compras pendientes','Donaciones (valoración)'],values:[num(s.ingresosTotal),num(s.comprasReales),num(s.comprasPendientes),num(s.donacionesValor)],unit:'€'},
+  {title:'Donaciones por situación de entrega',type:'bar',labels:['Supuesta','Comprometida','Entregada'],values:['Supuesta','Comprometida','Entregada'].map(k=>byState.get(k)||0),unit:'registros'},
+  {title:'Distribución por destino (compras y donaciones)',type:'bar',labels:pairs(byDestination).map(x=>x[0]),values:pairs(byDestination).map(x=>round(x[1],2)),unit:'€'},
+  {title:'Líneas de gestión',type:'bar',labels:['Cumplidas','Pendientes'],values:[tasksDone,taskRows.length-tasksDone],unit:'registros'}
+ ];
+ if(hasBank)charts.push({title:'Justificantes de ingreso bancario',type:'bar',labels:['Conciliados','Pendientes'],values:[num(bank.income_document_reconciled_count),num(bank.income_document_pending_count)],unit:'documentos'});
+ const summaryTable={key:'integral-event-summary',title:'Indicadores principales del evento',columns:['Indicador','Valor'],rows:[
+   {Indicador:'Ingresos',Valor:fmt(s.ingresosTotal)},{Indicador:'Compras realizadas',Valor:fmt(s.comprasReales)},{Indicador:'Compras pendientes',Valor:fmt(s.comprasPendientes)},{Indicador:'Donaciones valoradas',Valor:fmt(s.donacionesValor)},{Indicador:'LG pendientes',Valor:String(taskRows.length-tasksDone)}]};
+ return{answer:paragraphs.join('\n\n'),charts:charts.filter(x=>x.values.length>0),tables:[summaryTable],stats:{purchases:purchases.length,donations:donations.length,incomes:incomes.length,tasks:taskRows.length,bank:hasBank}};
+}
 async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace=[],conversationHistory=[],voiceConversation=false,usuarioLogado,user,authUser,ce_acceso,clientNowIso,clientLocalDateTime,clientTimeZone,conversationLanguage='es-ES',externalSignal=null,conversationId=''}={}){
  const started=Date.now(),model=(configuredGeminiModelsForTask('zuzu-structured')[0]||'gemini-2.5-flash-lite'),state=attachLoggedUserFix10((await statePromise)||{},{usuarioLogado,user,authUser,ce_acceso});state.usuarioLogado=usuarioLogado||user||authUser||ce_acceso||state.usuarioLogado;
  // v6 banking adapter: obtain the same event-scoped, read-only reconciliation used
@@ -21149,6 +21209,14 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
    }
  }
 
+ if(v61WantsFullReport(userPrompt)&&trim(selectedEventId)){
+   const report=v61FullEventReport(state,selectedEventId);
+   zuzuTracePush(flowTrace,'V6.1 · INFORME INTEGRAL','OK',`Informe transversal solo lectura: ${JSON.stringify(report.stats)}; ${report.charts.length} gráficas, ${report.tables.length} tabla(s).`);
+   return {ok:true,rejected:false,title:'Informe integral del evento',answer:report.answer,
+     spokenAnswer:voiceConversation?report.answer.slice(0,1200):report.answer,warnings:[],charts:report.charts,tables:report.tables,files:[],
+     provider:'zuzu-v6_1-integral-report-certified',model:'CE_INTERNAL',interactionId:'',conversationId:trim(conversationId),
+     meta:{version:'v6_1-exp',architecture:'v6_1-exp · INFORME TRANSVERSAL CERTIFICADO',performance:{totalMs:Date.now()-started,interactionCalls:0},geminiUsageEstimate:{calls:0},debugTrace:arr(flowTrace).slice(0,120)},debugTrace:arr(flowTrace).slice(0,120),showDebugTrace:true};
+ }
  let packet=v6ContextPacket({userPrompt,history:conversationHistory,state,selectedEventId,conversationLanguage,clientNowIso:clientNowIso||clientLocalDateTime,clientTimeZone,runtimePhase:'DECISION'}),decision=await v6GeminiDecision(packet,flowTrace,model,externalSignal,'V6 · DECISIÓN SOBERANA','DECISION');let calls=1,resolvedMaterials={},table=null,charts=[],evidence=null;
  const prev=v6LastContext(conversationHistory),store={...(prev?.evidence_store||{})},ledger=arr(prev?.evidence_ledger).slice(-17),prevThreads=packet.threads_graph;
  if(decision.execution_intent.status==='NEED_MATERIALS'){for(const id of arr(decision.required_materials)){if(store[id]){const src=store[id];resolvedMaterials[id]={status:'CERTIFIED_DATASET',schema:src.schema||{columns:Object.keys(arr(src.rows)[0]||{}),row_count:arr(src.rows).length,order_by:[]},rows:arr(src.rows)};}}packet=v6ContextPacket({userPrompt,history:conversationHistory,state,selectedEventId,conversationLanguage,clientNowIso:clientNowIso||clientLocalDateTime,clientTimeZone,resolvedMaterials,runtimePhase:'SYNTHESIS'});decision=await v6GeminiDecision(packet,flowTrace,model,externalSignal,'V6 · RESPUESTA CON MATERIALES','SYNTHESIS');calls++;}
