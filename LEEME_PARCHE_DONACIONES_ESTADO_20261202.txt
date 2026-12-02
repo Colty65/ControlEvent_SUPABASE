@@ -1,0 +1,17 @@
+CONTROL EVENT v6.1 — PARCHE ESTADOS EN AGRUPACIÓN DE DONACIONES (02/12/2026)
+
+Base: ControlEvent_v6_1_COMPLETO_ZUZU_LG_REALES_20261202.zip.
+Cambio de producción: public/app/features/v17-hotfix-calculos-fotos-ingresos-style.js
+
+- DONADO TIENDA / DONADO SOCIO / DONADO OTROS: si una sola línea del grupo está Supuesta, Comprometida o carece de confirmación de entrega, toda la fila se pinta de rojo (texto e importe).
+- Cuando todas las líneas están Entregadas, texto e importe negro.
+- Compras con TK y compras pendientes mantienen su clasificación original.
+- Los cambios de entrega se leen desde estado local de CE, sin peticiones API adicionales.
+- Se incorpora la situación al cálculo de firma de render, para refrescar el color al actualizar el estado.
+- No escribe nada en Supabase ni cambia sumas económicas.
+
+Pruebas: node --check public/app/features/v17-hotfix-calculos-fotos-ingresos-style.js ; node tests/test-donaciones-color-grupo-20261202.cjs
+
+DESPLIEGUE: copiar UNICAMENTE la ruta public/app/features/v17-hotfix-calculos-fotos-ingresos-style.js al repositorio GitHub del proyecto CE, comprobar diff (sin .env), commit y push a main. Verificar en entorno real grupos mixtos y todos entregados.
+
+ZUZU: No incluye cambios al motor de respuesta. El PDF de 6 turnos expone problemas en consulta global de colaboradores, continuidad conversacional, identidad del usuario y meteorología. Se deben corregir y probar por separado; no hay evidencia suficiente para afirmar que esta edición los solucione.

@@ -15046,6 +15046,11 @@ SEMANTIC CORE
 - CURRENT_CONTEXT es estado conversacional factual: úsalo para resolver «él», «ella», «ahí», «estos», «lo anterior», «dímelo ahora», «¿y en cuál?», etc. No obligues al usuario a repetir un sujeto/scope que ya está vivo y es inequívoco.
 - discourse_focus es el sujeto humano vigente. memory_focus/recalled_episode es el episodio histórico vigente. thread_navigation contiene referentes materiales y su orden. Tú decides cuál encaja; CE no lo hará después.
 - RECENT_DIALOGUE importa: interpreta el turno como continuación de una conversación real, no como una orden aislada.
+- IDENTIDAD DEL USUARIO: si pregunta «¿cómo me llamo?» usa el usuario autenticado, no una conjetura ni la selección de evento. No digas que desconoces su identidad si se facilita Nombre/Identificacion en USER_AUTHENTICATED.
+- PERSONAS Y APODOS: «historial de Pocholo», «qué sabes de X», «es socio» y «colabora en otros eventos» piden dossier domain=person, scope=all_events. Para alias, resuelve contra los candidatos PERSON y conserva una coincidencia inequívoca. Una aclaración posterior «es colaborador de varios eventos» mantiene la persona del turno anterior y amplía el scope, nunca repite la negativa sin volver a consultar. No confundas historial de PARTICIPACIÓN con historial de la conversación.
+- CRÓNICAS E HISTORIAS: si el usuario pide contar una historia basada en descripción y comentarios de LG, primero solicita evidencia de EVENTO, MANAGEMENT y DOCUMENTATION. Mantén separadas las palabras textuales de los hechos y la narración creativa: no inventes anécdotas reales ni afirmes haber leído comentarios si no fueron consultados. Una historia no es solo una ficha de datos.
+- METEOROLOGÍA: si pide una previsión para fecha/evento, selecciona weather con ámbito y fecha; usa SOLO proveedor externo recuperado y localidad verificada. Si no se consulta o no hay cobertura, dilo claramente: jamás inventes temperaturas o atribuyas un evento a Madrid por defecto.
+- PETICIONES MIXTAS: si el usuario pide historia Y meteorología, atiende ambas partes; si una parte carece de evidencia, explica su limitación sin omitir la otra.
 - CANDIDATES son solo candidatos mecánicos. Una coincidencia léxica nunca prueba que el usuario se refiera a esa entidad o tipo. El sentido gramatical y conversacional manda.
 - HISTORY_CANDIDATES son punteros históricos, no hechos actuales. Úsalos cuando el sentido del turno sea recordar/retomar/comparar con un episodio.
 - Un texto que sea solo una etiqueta, versión, código de prueba o identificador sin saludo real NO es greeting; trátalo como conversation/general y reconoce el marcador sin inventar intención.
@@ -15425,6 +15430,59 @@ function v73IsSimpleAcknowledgement(prompt='',entityCandidates={}){
   if(arr(entityCandidates?.flat).some(x=>['exact','strong'].includes(trim(x?.match_type))))return false;const p=norm(prompt).replace(/[!?.,;:]+/g,' ').replace(/\s+/g,' ').trim();if(!p||p.length>90)return false;
   if(/\b(?:evento|compra|donacion|ingreso|persona|tienda|saldo|tabla|grafica|memoria|recuerdo|quien|cuanto|dime|muestra|consulta|revisa)\b/.test(p))return false;
   return /^(?:ok|o k|vale|muy bien|perfecto|de acuerdo|gracias|muchas gracias|entendido)(?:\s+(?:muy bien|perfecto|gracias|muchas gracias|vamos a analizar|ya lo analizamos|seguimos luego|de acuerdo))*$/.test(p);
+}
+// Diciembre 2026 · Resolución mecánica de preguntas inequívocas de identidad y dossier.
+// Usa los mismos contratos de Ledger: se guarda el turno, su foco y su dataset.
+// No crea respuestas de negocio ni busca por importes; el dossier canónico ejecuta las lecturas.
+function v20261202IdentityQuestion(prompt=''){
+  const p=norm(prompt).replace(/[¿?¡!.,;:]/g,' ').replace(/\s+/g,' ').trim();
+  return /^(?:sabes|recuerdas|conoces|dime|me dices|puedes decirme)?\s*(?:como me llamo|cual es mi nombre|quien soy yo|sabes mi nombre|sabes quien soy)$/.test(p);
+}
+function v20261202LocalPersonQuery(name='',model=''){
+  const raw={action:'query',query:{targets:[{domain:'person'}],scope:{kind:'all_events'},people:[trim(name)],presentation:{table:true,summary:true,chart:false}}};
+  return {raw,plan:v73NormalizePlan(raw),model:trim(model),command:'ce_query',local_compile:true};
+}
+function v20261202PersonDossierIntent(prompt=''){
+  const p=norm(prompt);
+  return /\b(historial|toda la info|toda la informacion|informacion|datos|ficha|participacion|participaciones|dossier|que sabes|busca|buscar|mira|revisa|colaborador|socio)\b/.test(p)
+    && !/\b(eliminar|borrar|modificar|traspasar)\b/.test(p);
+}
+function v20261202ExplicitPersonName(prompt='',state={}){
+  // La extracción de un apodo NO depende de que aparezca la palabra «persona».
+  // Se exige una coincidencia exacta de nombre canónico/alias para evitar homónimos.
+  const raw=trim(prompt);
+  const m=raw.match(/\b(?:de|del|a|sobre|llamad[oa]|tal)\s+["“”']?([\p{L}][\p{L}0-9 _.-]{1,70}?)(?=["“”']?(?:\s+(?:en|de|que|como|por|con|es|y|del|este|todos|toda|su|sus|para)\b|[,.!?;:]|$))/iu);
+  const alternatives=[trim(m?.[1]),...arr(state?.personas).flatMap(p=>vnextPersonAliasRows(state,p?.id).concat([trim(p?.nombre)]))].filter(Boolean);
+  const promptKey=` ${vnextNorm(raw)} `;
+  const explicit=[];
+  for(const candidate of alternatives){const key=vnextNorm(candidate);if(key.length>=3&&promptKey.includes(` ${key} `))explicit.push(candidate);}
+  // Prioridad al nombre completo; nunca seleccionar automáticamente entre dos personas.
+  const hits=[];
+  for(const name of [...new Set(explicit)]){
+    const candidates=vnextEntityCandidates(state,'person',name,8).filter(c=>/^exact/.test(trim(c.match)));
+    if(candidates.length===1)hits.push(candidates[0]);
+  }
+  const byId=new Map(hits.map(x=>[x.id,x]));
+  return byId.size===1?[...byId.values()][0].canonical_name:'';
+}
+function v20261202LocalZuzuTurn(prompt='',state={},policy={},flowTrace=[]){
+  if(v20261202IdentityQuestion(prompt)){
+    const profile=zuzuLoggedUserProfile(state);
+    const name=trim(profile.nombre),id=trim(profile.identificacion);
+    const note=name?`En Control Event figuras como ${name}${id&&norm(id)!==norm(name)?` (usuario ${id})`:''}.`:
+      id?`Tu usuario de Control Event es ${id}, pero no tengo un nombre personal completo confirmado en el perfil.`:
+      'No tengo un nombre confirmado en los datos de la sesión actual.';
+    zuzuTracePush(flowTrace,'ZUZU · IDENTIDAD DE SESIÓN','OK',name?'Nombre de sesión verificado.':id?'Solo identificador de acceso verificado.':'Usuario sin identidad disponible.');
+    return v73LocalCompiledConversation('general',note,policy.model);
+  }
+  if(v20261202PersonDossierIntent(prompt)){
+    const canonical=v20261202ExplicitPersonName(prompt,state);
+    if(canonical){
+      zuzuTracePush(flowTrace,'ZUZU · DOSSIER PERSONAL GLOBAL','OK',`Identidad canónica inequívoca: ${canonical}. Scope=all_events.`);
+      return v20261202LocalPersonQuery(canonical,policy.model);
+    }
+  }
+  return null;
 }
 function v73LocalCompiledConversation(kind='general',note='',model=''){
   const raw={action:'conversation',conversation:{kind,...(trim(note)?{note:trim(note)}:{})}};return{raw,plan:v73NormalizePlan(raw),model:trim(model),command:'ce_conversation',local_compile:true};
@@ -16591,7 +16649,9 @@ async function runZuzuV73Ledger({userPrompt,state,selectedEventId,flowTrace=[],v
   const compileT0=Date.now();
   try{
     const currentConversationRecall=v73IsCurrentConversationRecallPrompt(userPrompt),hasTypedEntity=arr(entityCandidates?.flat).some(x=>['exact','strong'].includes(trim(x?.match_type)));
-    if(currentConversationRecall&&!hasTypedEntity){compiled=v73LocalCompiledConversation('conversation_summary','El usuario pide resumir exclusivamente la conversación actual.',policy.model);zuzuTracePush(flowTrace,'v5.1_exp · BANK4_22 · MEMORIA ACTUAL','OK','Resumen de la conversación actual; no abre memoria histórica.');}
+    const explicitLocal=v20261202LocalZuzuTurn(userPrompt,state,policy,flowTrace);
+    if(explicitLocal){compiled=explicitLocal;}
+    else if(currentConversationRecall&&!hasTypedEntity){compiled=v73LocalCompiledConversation('conversation_summary','El usuario pide resumir exclusivamente la conversación actual.',policy.model);zuzuTracePush(flowTrace,'v5.1_exp · BANK4_22 · MEMORIA ACTUAL','OK','Resumen de la conversación actual; no abre memoria histórica.');}
     else if(memoryOrdinalIntent){const ep=v422PickMemoryOrdinal(allMemoryEpisodes.length?allMemoryEpisodes:historyCandidates,memoryOrdinalIntent);if(ep){compiled=v422LocalCompiledMemoryReference({target_ref:trim(ep.turn_id),action:'recall_episode'},policy.model);zuzuTracePush(flowTrace,'v5.1_exp · BANK4_22 · MEMORIA ORDINAL','OK',`${memoryOrdinalIntent.label}: ${trim(ep.turn_id)} · ${trim(ep.conversation_id)}.`);}else compiled=await v73CompileTurn({userPrompt,state,selectedEventId,session,entityCandidates,historyCandidates,display,policy,flowTrace,externalSignal,timeContext:{iso:clientNowIso,local:clientLocalDateTime,timezone:clientTimeZone},voiceConversation});}
     else if(memoryOverviewIntent){compiled=v422LocalCompiledMemoryIndex('newest','overview',policy.model);zuzuTracePush(flowTrace,'v5.1_exp · BANK4_22 · PANORÁMICA DE MEMORIA','OK',`${historyCandidates.length} episodio(s) persistentes para responder qué recuerda Zuzu.`);}
     else if(memoryListIntent){compiled=v422LocalCompiledMemoryIndex(v413MemoryIndexOrder(userPrompt),'list',policy.model);zuzuTracePush(flowTrace,'v5.1_exp · BANK4_22 · LISTA DE MEMORIA','OK',`${historyCandidates.length} episodio(s) persistentes para la lista/tabla.`);}

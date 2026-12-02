@@ -341,6 +341,13 @@
   function fmtNum(v){return new Intl.NumberFormat('es-ES',{maximumFractionDigits:2}).format(Number(v||0));}
   function linePurchase(c,first){return [first,storeName(c),productName(c),fmtNum(units(c)),money(price(c)),money(valueLine(c))];}
   function lineDonation(c){return [donorName(c),productName(c),fmtNum(units(c)),money(price(c)),money(valueLine(c))];}
+  // Una agrupación de donaciones está pendiente mientras exista ALGUNA línea sin entregar.
+  // El estado se lee del registro guardado; no se deduce del tipo de donante ni del importe.
+  function donationDelivered(c){
+    const raw=up(c?.donacionSituacion??c?.donacion_situacion??c?.situacionEntrega??'');
+    if(raw) return raw==='ENTREGADA';
+    return c?.donacionEntregada===true||c?.entregadoDonacion===true||c?.entregado===true;
+  }
 
   function sortSummaryRowsFix15(rows){
     const mode=st().summaryTiendaSort||'tienda';
@@ -369,8 +376,9 @@
       const holder=donated?donorName(c):storeName(c);
       const ticketLabel=isGastosCorrientes(tk)?'GASTOS CORRIENTES':(tk || 'Pte. Compra u otros gastos');
       const key=holder+' | '+ticketLabel;
-      if(!filled.has(key)) filled.set(key,{key,label:key,k:key,v:0,pending:false,donated,attachable:!donated&&!isCurrentOrPending(tk)&&!isGastosCorrientes(tk),rawTicket:ticketLabel,lines:[],headers:donated?['Donante','Producto','Uds','Precio estimado','Valor estimado']:['Ticket/Otros gastos','Tienda','Producto','Uds','Precio','Total']});
+      if(!filled.has(key)) filled.set(key,{key,label:key,k:key,v:0,pending:false,donated,deliveryPending:false,attachable:!donated&&!isCurrentOrPending(tk)&&!isGastosCorrientes(tk),rawTicket:ticketLabel,lines:[],headers:donated?['Donante','Producto','Uds','Precio estimado','Valor estimado']:['Ticket/Otros gastos','Tienda','Producto','Uds','Precio','Total']});
       const r=filled.get(key); r.v+=v; r.lines.push(donated?lineDonation(c):linePurchase(c,ticketLabel));
+      if(donated && !donationDelivered(c)) r.deliveryPending=true;
     });
     return sortSummaryRowsFix15([...filled.values(),...pending.values()]);
   }
@@ -463,7 +471,7 @@
     const rows=mergeRowsWithFullState(rowsArg);
     const ev=eventId(); if(ev&&loadedEvent!==ev)loadServerImages(false).then(()=>renderSummaryTiendaTicketDirect(rows)).catch(()=>{});
     const mode=st().summaryTiendaSort||'tienda';
-    const sig=JSON.stringify([ev,mode,rows.map(r=>[rowKey(r),Math.round(Number(r.v||0)*100),!!r.pending,!!r.donated,!!r.attachable,imageFor(rowKey(r))])]);
+    const sig=JSON.stringify([ev,mode,rows.map(r=>[rowKey(r),Math.round(Number(r.v||0)*100),!!r.pending,!!r.donated,!!r.deliveryPending,!!r.attachable,imageFor(rowKey(r))])]);
     if(root.dataset.ceV17DocPhotoSig===sig&&root.querySelector('.ce-v17-doc-sortbar'))return;
     drawing=true;
     try{
@@ -478,7 +486,7 @@
       rows.forEach(r=>{
         const label=rowKey(r); if(!label)return;
         total+=Number(r.v||0);
-        const pending=!!r.pending; const donated=!!r.donated; const attachable=!!r.attachable&&!pending&&!donated&&!!ticketToken(label);
+        const pending=!!r.pending; const donated=!!r.donated; const donationPending=donated&&!!r.deliveryPending; const attention=pending||donationPending; const attachable=!!r.attachable&&!pending&&!donated&&!!ticketToken(label);
         const src=attachable?imageFor(label):''; const rowTip=tipForRow(r,label);
         const detailPayload={
           label,
@@ -493,11 +501,11 @@
         };
         const div=document.createElement('div');
         const gastosCorrientes=up(label).includes('GASTOS CORRIENTES');
-        div.className='summary-item ce-hf10-row ce-v17-doc-row'+(pending?' red-row ce-v17-pending':'')+(donated?' ce-hf10-donation':'')+(gastosCorrientes?' ce-v17-gastos-corrientes':'');
+        div.className='summary-item ce-hf10-row ce-v17-doc-row'+(attention?' red-row ce-v17-pending':'')+(donated?' ce-hf10-donation':'')+(donationPending?' ce-v17-donation-pending':'')+(gastosCorrientes?' ce-v17-gastos-corrientes':'');
         div.dataset.ceV17Label=label; div.dataset.ceTicketLabel=label; div.dataset.ceV17Detail=JSON.stringify(detailPayload); div.setAttribute('role','button'); div.setAttribute('tabindex','0'); div.setAttribute('aria-label','Ver detalle');
         ['data-ce-tip-v21','data-tip-bg-v21','data-ce-tip-layout-v21','data-ce-tip','data-tip-bg','data-ce-tip-layout','title'].forEach(attr=>div.removeAttribute(attr));
         div.classList.remove('ce-v15hf6-summary-collapsed','ce-v15hf7-summary-collapsed','ce-hf9-collapsed');
-        const amountStyle=pending?' style="background:#fef2f2;color:#b91c1c"':(donated?' style="text-decoration:line-through"':'');
+        const amountStyle=attention?' style="background:#fef2f2;color:#b91c1c;font-weight:900;text-decoration:none"':(donated?' style="color:#0f172a;text-decoration:none"':'');
         const left=document.createElement('span'); left.className='ce-hf10-label'; left.innerHTML=esc(label);
         const right=document.createElement('span'); right.className='ce-v17-doc-right'; right.innerHTML='<span class="pill"'+amountStyle+'>'+esc(money(r.v||0))+'</span>';
         if(attachable){
@@ -691,6 +699,8 @@
       #summaryTiendaTicket .ce-v17-gastos-corrientes .ce-hf10-label{color:#0f172a!important;font-weight:700!important;}
       #summaryTiendaTicket .ce-v17-gastos-corrientes .pill{background:#eef6ff!important;color:#0f172a!important;text-decoration:none!important;}
       #summaryTiendaTicket .ce-v17-pending .ce-hf10-label{color:#b91c1c!important;font-weight:950!important;}
+      #summaryTiendaTicket .ce-v17-donation-pending .ce-hf10-label,#summaryTiendaTicket .ce-v17-donation-pending .pill{color:#b91c1c!important;font-weight:950!important;text-decoration:none!important;}
+      #summaryTiendaTicket .ce-hf10-donation:not(.ce-v17-donation-pending) .ce-hf10-label,#summaryTiendaTicket .ce-hf10-donation:not(.ce-v17-donation-pending) .pill{color:#0f172a!important;text-decoration:none!important;}
       .ce-v17-rowdetail-modal.pending .ce-v17-rowdetail-head h3,.ce-v17-rowdetail-modal.pending .ce-v17-rowdetail-head p{color:#b91c1c!important;}
       .ce-v17-rowdetail-modal.pending .ce-v17-rowdetail-total{background:#fef2f2!important;color:#b91c1c!important;}
       #ceV104TicketDetail .ce-v104-close-row,#ceV103TicketDetail .ce-v103-close-row,#ceV102TicketDetail .ce-v102-close-row{position:sticky!important;bottom:0!important;z-index:20!important;background:linear-gradient(to top,#fff 72%,rgba(255,255,255,0))!important;padding:10px 4px 4px!important;margin-top:0!important;}
