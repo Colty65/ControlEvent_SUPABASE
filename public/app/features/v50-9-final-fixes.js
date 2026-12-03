@@ -182,7 +182,7 @@
   }
 
   async function loadFreshState(){
-    const res = await fetch('/api/state', {cache:'no-store'});
+    const res = await fetch('/api/state?boot=1', {cache:'no-store'});
     if(!res.ok) throw new Error('No se pudo cargar /api/state');
     const serverState = await res.json();
     const merged = safe(() => Function('serverState','return (typeof mergeLoadedState === "function" && typeof defaultState === "function") ? mergeLoadedState(serverState, defaultState()) : serverState;')(serverState), serverState);

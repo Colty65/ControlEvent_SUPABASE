@@ -7,6 +7,13 @@
   },
   "routes": [
     {
+      "src": "/api/bootstrap[.]js",
+      "dest": "/public/app/bootstrap.js",
+      "headers": {
+        "Cache-Control": "public, max-age=300"
+      }
+    },
+    {
       "src": "/api/(.*)",
       "dest": "/api/index.js",
       "headers": {

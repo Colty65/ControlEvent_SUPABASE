@@ -5,9 +5,12 @@ import { getState, saveState } from '../services/state.service.js';
 const router = express.Router();
 
 router.get('/state', asyncHandler(async (req, res) => {
+  const started = performance.now();
   const eventId = String(req.query.eventId || req.query.event_id || '').trim();
   const boot = String(req.query.boot || req.query.bootstrap || '').trim() === '1';
-  res.json(await getState(eventId ? { eventId } : (boot ? { boot: true } : {})));
+  const state = await getState(eventId ? { eventId, parallel: true } : (boot ? { boot: true, parallel: true } : {}));
+  res.setHeader('Server-Timing', 'ce-state;dur=' + (performance.now() - started).toFixed(1));
+  res.json(state);
 }));
 
 router.put('/state', asyncHandler(async (req, res) => {
