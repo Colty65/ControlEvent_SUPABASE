@@ -34,3 +34,11 @@ Se reprodujeron las diez preguntas del PDF en orden, con fichas, alias e ingreso
 Se comprobó también que una lista con 54 fichas conserva las 54 aunque el usuario sugiera 35, que una afirmación del usuario no convierte un rango sin verificar en un dato del catálogo y que una consulta FETCH sin VISUALIZE devuelve la tabla cuando se pide expresamente. La prueba del renderizador de exportación comprobó que las 34 filas de la lista sintética aparecen en el HTML que se imprime como PDF.
 
 El comando `npm run test:zuzu-v61-event-sources` ejecuta diez pruebas, cinco de la entrega inicial y cinco de esta revisión. La reproducción usa datos sintéticos. El recuento real del evento depende de sus fichas registradas en Supabase.
+
+## Revisión 3 · Segunda conversación del usuario
+
+Se reprodujeron los diez turnos del segundo PDF mediante peticiones HTTP a la ruta activa de Express. La prueba inicia sesión mediante `/api/login`, conserva la cookie, mantiene el identificador de conversación y reenvía los contextos firmados que devuelve la API. El estado se obtiene mediante la integración Supabase habitual, contra un servidor local que imita sus tablas con datos sintéticos.
+
+La comprobación incluyó el nombre de Zuzu con la errata original, dos maneras de preguntar por la misma persona, una pregunta y una rectificación sobre el identificador de la cuenta autenticada, un historial con dos eventos y un desglose de aportaciones que distingue ingresos pendientes de donaciones. La secuencia ejecutó cero llamadas a Gemini, cero lecturas bancarias y cero escrituras en el servidor sintético.
+
+El comando `npm run test:zuzu-v61-event-sources` ejecuta once pruebas, incluidas las diez de REV2. La prueba nueva cubre la ruta HTTP y datos sintéticos. No se conectó al Supabase real del usuario ni se verificaron los importes o el despliegue de Control Event en su proyecto Vercel.

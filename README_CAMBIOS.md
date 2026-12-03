@@ -35,3 +35,9 @@ Tras revisar el PDF de conversación, se añadió la búsqueda de fichas ante «
 El listado de socios registrados se obtiene de las fichas vinculadas al evento y del rango histórico disponible. Los recuentos se calculan sobre esos registros. Las peticiones expresas de asistencia siguen usando la fuente canónica de asistencia. La tabla tiene un significado distinto según el listado solicitado: fichas registradas o personas asistentes.
 
 Una petición de lista resuelta con un pipeline de datos puede mostrar la tabla aunque el plan no incluya la operación VISUALIZE. Las tablas de turnos locales quedan disponibles en el historial y al exportar el PDF de la conversación. Los turnos anteriores a esta revisión que no guardaron tabla no se reconstruyen al exportar.
+
+## Revisión 3 · Identidad, historial y aportaciones
+
+La segunda conversación de prueba descubrió formulaciones que seguían llegando al planificador general. Esta revisión reconoce preguntas de ficha como «¿Conoces a…?» y «¿… quién es?», búsqueda de participaciones con nombre explícito y seguimientos sobre aportaciones. Cuando el nombre preguntado coincide con la identificación o el nombre de la sesión, la respuesta usa la identidad autenticada. Esto no vincula automáticamente la cuenta con una ficha de colaborador.
+
+Las aportaciones se muestran en tablas desde la primera consulta. Un «sí» o una petición de detalle conserva la persona y el ámbito y recupera las líneas de ingreso con sus estados y las donaciones de producto por separado. Se mantienen los importes y las reglas de cálculo del dossier de Control Event. La revisión no requiere migraciones.

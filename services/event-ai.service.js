@@ -1,4 +1,4 @@
-import { planZuzuSources, resolveZuzuPerson, normalizedIntentText } from './zuzu-turn-intent.service.js';
+import { planZuzuSources, resolveZuzuPerson, normalizedIntentText, matchesZuzuSessionIdentity } from './zuzu-turn-intent.service.js';
 import { v61ForecastForEvent } from './zuzu-weather.service.js';
 /* ControlEvent v6_1-exp - Zuzu / Analítica libre sobre datos del evento.
    Solo lectura: no modifica BBDD ni estado. */
@@ -21279,6 +21279,8 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
  const previous = v6LastContext(conversationHistory).personContext || {};
  const intent = planZuzuSources(userPrompt, previous);
  const reportRequested = v61WantsFullReport(userPrompt);
+ const actor = state.usuarioLogado || {};
+ const describesSession = intent.identityCorrection || (intent.profile && matchesZuzuSessionIdentity(actor, intent.subject));
  const result = (answer, { status = 'ok', title = 'Zuzu', tables = [], charts = [], personContext, calls = 0 } = {}) => ({
    ok: true, rejected: false, title, answer, spokenAnswer: answer, tables, charts, files: [], warnings: [],
    provider: 'zuzu-v6_1-exp-structured-output', model: calls ? model : 'CE_INTERNAL', interactionId: '',
@@ -21310,10 +21312,10 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
    : !mayReadBank ? 'Tu perfil no tiene permiso para consultar Cuadre Banco en este evento.'
    : 'No pude consultar la conciliación bancaria de este evento.';
  const bankStatus = !event ? 'insufficient_data' : !mayReadBank ? 'permission_denied' : 'source_unavailable';
- if (intent.identity && !reportRequested && !intent.narrative && !intent.weather && !intent.person && !intent.bank) {
-   const actor = state.usuarioLogado || {};
+ if ((describesSession || (intent.identity && !intent.person)) &&
+     !reportRequested && !intent.narrative && !intent.weather && !intent.bank) {
    if (!trim(actor.identificacion)) return result('Vuelve a iniciar sesión para comprobar tu identidad.', { status: 'permission_denied' });
-   return result('Nombre registrado: ' + (trim(actor.nombre) || 'sin registrar') +
+   return result((describesSession ? 'Tu sesión de Control Event · ' : '') + 'Nombre registrado: ' + (trim(actor.nombre) || 'sin registrar') +
      '. Identificación de usuario: ' + actor.identificacion + '.', { personContext: previous });
  }
 
@@ -21441,13 +21443,16 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
              identity_kind: isCanonicalPairName(name) ? 'registered_pair' : 'atomic_person',
              members: [{ id, nombre: name, kind: 'direct' }] }
          }, scoped);
-         const keys = intent.focus === 'contributions' ? ['income_by_event', 'donations_by_event'] : ['summary_by_event'];
+         const keys = intent.focus !== 'contributions' ? ['summary_by_event']
+           : intent.contributionDetail ? ['incomes', 'donations'] : ['income_by_event', 'donations_by_event'];
          const matchingTables = arr(dossier.tables).filter(table => keys.includes(table.key) && arr(table.rows).length);
          tables.push(...matchingTables);
          coverage.person = matchingTables.length ? 'ok' : 'insufficient_data';
          sections.push(matchingTables.length
            ? name + ' · ' + (eventId ? 'evento solicitado' : 'todos los eventos autorizados') + '. ' + (intent.focus === 'contributions'
-             ? 'Las tablas separan los ingresos registrados, los pendientes y la valoración de donaciones.'
+             ? (intent.contributionDetail
+                ? 'Aquí tienes el detalle de las aportaciones registradas. Los ingresos indican su estado y las donaciones de producto se valoran por separado.'
+                : 'Aquí tienes las aportaciones por evento. Los ingresos registrados, los pendientes y la valoración de donaciones se muestran por separado.')
              : 'La tabla reúne los vínculos registrados por evento. El número de cuota no certifica asistencia.')
            : 'Encontré la ficha de ' + name + ', pero no hay registros de esta consulta en el ámbito solicitado.');
          if (matchingTables.length && intent.focus === 'participation') {
@@ -21594,7 +21599,10 @@ function v6Finish({answer='',model,started,calls,flowTrace,conversationId,conver
 export async function runZuzuVNextUserTurn(input={}){
  const flowTrace=[],userPrompt=trim(input?.prompt);if(!userPrompt){const e=new Error('Escribe una pregunta o petición para Zuzu.');e.status=400;throw e;}if(userPrompt.length>3000){const e=new Error('El prompt es demasiado largo. Resume la petición.');e.status=413;throw e;}
  const intent = planZuzuSources(userPrompt, v6LastContext(input?.conversationHistory).personContext);
- const identityOnly = (intent.identity || intent.assistantIdentity) && !intent.person && !intent.weather && !intent.narrative && !intent.bank && !v61WantsFullReport(userPrompt);
+ const actor = normalizeLoggedUserFix10(input);
+ const sessionIdentity = intent.identityCorrection || (intent.profile && matchesZuzuSessionIdentity(actor, intent.subject));
+ const identityOnly = (sessionIdentity || ((intent.identity || intent.assistantIdentity) && !intent.person)) &&
+   !intent.weather && !intent.narrative && !intent.bank && !v61WantsFullReport(userPrompt);
  const lightweight = (intent.weather || intent.narrative) && !intent.person && !intent.bank && !v61WantsFullReport(userPrompt);
  const statePromise = input?.stateOverride && typeof input.stateOverride === 'object'
    ? Promise.resolve(input.stateOverride) : identityOnly ? Promise.resolve({}) : getState({parallel:true,boot:lightweight});
