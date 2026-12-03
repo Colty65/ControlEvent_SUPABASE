@@ -5,6 +5,22 @@ export const normalizedIntentText = value => String(value ?? '').normalize('NFD'
 export function planZuzuSources(question, previous = {}) {
   const q = normalizedIntentText(question);
   const identity = /\b(como me llamo|quien soy|cual es mi (?:nombre|usuario|alias|apodo)|nombre de mi usuario)\b/.test(q);
+  const assistantIdentity = !identity && /\b(?:como te llamas|cual es tu nombre|quien eres)\b/.test(q);
+  const listRequest = /\b(?:lista(?:la|lo|los|las|me|do)?|enumera\w*|muestra(?:la|lo|me|los|las)?|muestrame|ensena\w*|dame los nombres)\b/.test(q);
+  const yes = /^(?:si(?: por favor| claro)?|claro|vale|adelante|de acuerdo)$/.test(q);
+  const rosterReplay = /\b(?:donde (?:esta|se ve|aparece)|no (?:la|lo) veo|no (?:sale|aparece))\b/.test(q);
+  const rosterCorrection = /\b(?:no es correcto|no (?:son|hay|supera)|menos de|mas de|total)\b/.test(q) &&
+    /\b(?:lista|socios?|\d+)\b/.test(q);
+  const saysMember = /^(?:(?:si|pero|te digo que) )*es (?:un |una )?soci[oa]$/.test(q);
+  const mentionsMembers = /\b(?:socios|socias|censo)\b/.test(q);
+  const attendance = /\b(?:asistentes?|asistieron|asisten|asistencia|presentes|ausentes)\b/.test(q);
+  const roster = mentionsMembers && (listRequest || attendance ||
+    /\b(?:cuantos|cuantas|cuales|quienes|nombres|relacion|censo)\b/.test(q));
+  const rosterMode = /\b(?:no (?:asistieron|asistentes?|asisten)|ausentes)\b/.test(q) ? 'absent'
+    : attendance ? 'attending' : 'registered';
+  const showPrevious = /\b(?:lista(?:la|lo|los|las)|muestra(?:la|lo|los|las)|ensena(?:la|lo|los|las))\b/.test(q) ||
+    /^(?:(?:si|ahora) )*(?:muestra(?:me)?|lista(?:me)?|pon(?:me)?) (?:la|el) (?:lista|listado)$/.test(q);
+  const rosterFollow = Boolean(previous.rosterMode && (yes || rosterReplay || rosterCorrection || showPrevious));
   const narrative = /\b(historia|cronica|relato|narracion)\b/.test(q);
   const weather = /\b(meteorolog\w*|meteo|llover\w*|lluvia|temperaturas?|(?:que|el) tiempo (?:hara|hace|para|del)|prevision meteorologica)\b/.test(q);
   const bank = /\b(cuadre banco|conciliacion\w*|bancari\w*|extracto bancario|saldo (?:del |de )?banco|movimientos? (?:del |de )?banco)\b/.test(q);
@@ -13,15 +29,21 @@ export function planZuzuSources(question, previous = {}) {
   const active = /\b(?:este evento|evento (?:actual|activo|seleccionado))\b/.test(q);
   const focus = /\b(?:aport\w*|ingres\w*|donaci\w*|cuotas?)\b/.test(q) ? 'contributions'
     : /\b(?:particip\w*|en que eventos|en cuales)\b/.test(q) ? 'participation' : '';
-  const subjectMatch = q.match(/\b(?:busca(?:me)?|localiza|encuentra) a (.+)/)
+  const profileMatch = q.match(/\bquien (?:es|en) (.+)/);
+  const subjectMatch = profileMatch || q.match(/\b(?:busca(?:me)?|localiza|encuentra) a (.+)/)
     || q.match(/\b(?:historial|aportaciones?|donaciones?|colaboraciones?|participaciones?|ingresos?) (?:de|del) (.+)/)
     || q.match(/^(?:(?:si|ahora|y|dime) )*(?:las|los|la|el) de (.+)/);
   let subject = subjectMatch?.[1].split(/\b(?:en (?:todos|los|que|este|el)|como colaborador\w*|y (?:dime|cuenta|busca)|por favor)\b/)[0].trim() || '';
   if (/^(este|ese|evento|todos|cada|la|el|los|las)\b/.test(subject)) subject = '';
-  if (!subject && previous.awaitingPerson && q.split(' ').length <= 6 && !identity && !narrative && !weather && !bank) subject = q;
+  if (!subject && previous.awaitingPerson && !yes && !saysMember && !roster && !rosterFollow &&
+      !listRequest && !identity && !assistantIdentity && !narrative && !weather && !bank &&
+      q.split(' ').length <= 6) subject = q;
   const continuation = /^(?:(?:y|pero|entonces|ahora|si) )*(?:en (?:que eventos|cuales)|cuanto (?:ha|habia|aporto)|que (?:ha aportado|aportaciones ha|donaciones ha)|(?:las|los|la|el) de)\b/.test(q);
   return {
-    identity, narrative, weather, bank, management, active,
+    identity, assistantIdentity, narrative, weather, bank, management, active, listRequest,
+    profile: Boolean(subject && (profileMatch || previous.awaitingPerson && previous.focus === 'profile')) ||
+      Boolean(saysMember && (previous.personId || previous.subjectQuery)),
+    saysMember, roster, rosterMode, rosterFollow,
     subject, person: Boolean(subject || (continuation && previous.personId)),
     scope: active ? 'active' : global ? 'all' : continuation || previous.awaitingPerson ? previous.scope || 'all' : 'all',
     global, focus: focus || ((continuation || previous.awaitingPerson) && previous.focus) || 'history',

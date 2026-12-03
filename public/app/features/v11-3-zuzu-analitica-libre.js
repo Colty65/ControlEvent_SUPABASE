@@ -341,7 +341,8 @@
     turn=turn||{};
     if(trim(turn.archiveHtml||'')) return withoutGeminiLabel(String(turn.archiveHtml));
     var answer=withoutGeminiLabel(String(turn.assistant||'').trim());
-    return '<div class="ce-ai-card ce-ai-answer-card"><div class="ce-ai-answer">'+answerDisplayHtml(answer||'Sin respuesta archivada para este turno.')+'</div></div>';
+    var tables=Array.isArray(turn.archiveTables)?turn.archiveTables:[];
+    return '<div class="ce-ai-card ce-ai-answer-card"><div class="ce-ai-answer">'+answerDisplayHtml(answer||'Sin respuesta archivada para este turno.')+'</div></div>'+tables.map(tableHtml).join('');
   }
   function archivedTraceHtml(turn){ return withoutGeminiLabel(trim(turn&&turn.archiveTraceHtml||'')||''); }
   async function fetchArchivedTurnPresentation(turn){
@@ -875,6 +876,10 @@
       return 'T'+(idx+1)+' · U: '+u+(t?' · '+t:'')+(a?' · Z: '+a:'');
     }).join('\n').slice(-14000);
   }
+  function archiveTablesForLocalTurn(turnId,data){
+    if(String(turnId).indexOf('ZC_')===0 || !Array.isArray(data.tables))return [];
+    return data.tables.filter(function(tb){return tb&&Array.isArray(tb.rows);});
+  }
   function archiveMetaForData(data){ return {charts:Array.isArray(data&&data.charts)?data.charts.length:0,tables:Array.isArray(data&&data.tables)?data.tables.length:0,files:Array.isArray(data&&data.files)?data.files.length:0}; }
   function resultCoreHtml(data,options){
     data=data||{};options=options||{};
@@ -1005,7 +1010,7 @@
       var fullAnswer=String(data.answer||'');
       if(!(data.meta&&data.meta.doNotArchiveTurn===true)){
         // Ledger v1: el navegador guarda solo el índice ligero. Tablas, trazas, DATASET y VIEW se recuperan del servidor bajo demanda (PDF/recuerdo).
-        window.__ceZuzuConversationV26.push({turnId:turnId,turnSeq:Number(data.turnSeq||(data.meta&&data.meta.turnSeq)||conversationTurnNumber)||conversationTurnNumber,user:prompt.slice(0,700),assistant:fullAnswer.slice(0,vnext?1200:420),assistantTail:fullAnswer.slice(-(vnext?700:300)),title:String(data.title||'').slice(0,160),provider:String(data.provider||'').slice(0,80),intent:String(data.meta&&data.meta.intent||'').slice(0,120),tools:Array.isArray(data.meta&&data.meta.tools)?data.meta.tools.slice(0,6):[],selectedEventId:selectedEventId(),conversationContext:null,pendingAction:pendingAction,resultContext:(data.meta&&data.meta.resultContext&&typeof data.meta.resultContext==='object')?data.meta.resultContext:null,memoryPresentation:(data.meta&&data.meta.memoryPresentation&&typeof data.meta.memoryPresentation==='object')?data.meta.memoryPresentation:null,memoryComparison:(data.meta&&data.meta.memoryComparison&&typeof data.meta.memoryComparison==='object')?data.meta.memoryComparison:null,routerShadow:null,archiveHtml:'',archiveTraceHtml:traceHtml(data),archiveMeta:archiveMetaForData(data)});
+        window.__ceZuzuConversationV26.push({turnId:turnId,turnSeq:Number(data.turnSeq||(data.meta&&data.meta.turnSeq)||conversationTurnNumber)||conversationTurnNumber,user:prompt.slice(0,700),assistant:fullAnswer.slice(0,vnext?1200:420),assistantTail:fullAnswer.slice(-(vnext?700:300)),title:String(data.title||'').slice(0,160),provider:String(data.provider||'').slice(0,80),intent:String(data.meta&&data.meta.intent||'').slice(0,120),tools:Array.isArray(data.meta&&data.meta.tools)?data.meta.tools.slice(0,6):[],selectedEventId:selectedEventId(),conversationContext:null,pendingAction:pendingAction,resultContext:(data.meta&&data.meta.resultContext&&typeof data.meta.resultContext==='object')?data.meta.resultContext:null,memoryPresentation:(data.meta&&data.meta.memoryPresentation&&typeof data.meta.memoryPresentation==='object')?data.meta.memoryPresentation:null,memoryComparison:(data.meta&&data.meta.memoryComparison&&typeof data.meta.memoryComparison==='object')?data.meta.memoryComparison:null,routerShadow:null,archiveHtml:'',archiveTables:archiveTablesForLocalTurn(turnId,data),archiveTraceHtml:traceHtml(data),archiveMeta:archiveMetaForData(data)});
         if(window.__ceZuzuConversationV26.length>ZUZU_LOCAL_HISTORY_LIMIT)window.__ceZuzuConversationV26=window.__ceZuzuConversationV26.slice(-ZUZU_LOCAL_HISTORY_LIMIT);
         saveZuzuConversation();
       }
@@ -1340,7 +1345,7 @@
     }
     if(!Array.isArray(window.__ceZuzuConversationV26))window.__ceZuzuConversationV26=[];
     var turnId=String(data.turnId||(data.meta&&data.meta.turnId)||('antonio-'+Date.now()+'-'+Math.random().toString(36).slice(2,8))).trim();
-    window.__ceZuzuConversationV26.push({turnId:turnId,turnSeq:Number(data.turnSeq||(data.meta&&data.meta.turnSeq)||conversationTurnNumber)||conversationTurnNumber,user:prompt.slice(0,700),assistant:String(data.spokenAnswer||data.answer||'').slice(0,1200),assistantTail:String(data.spokenAnswer||data.answer||'').slice(-700),assistantWritten:String(data.answer||'').slice(0,1800),title:String(data.title||'').slice(0,160),provider:String(data.provider||'').slice(0,80),intent:String(data.meta&&data.meta.intent||'').slice(0,120),tools:Array.isArray(data.meta&&data.meta.tools)?data.meta.tools.slice(0,6):[],selectedEventId:rec.selectedEventId||selectedEventId(),conversationContext:null,pendingAction:(data.meta&&data.meta.pendingAction&&typeof data.meta.pendingAction==='object')?data.meta.pendingAction:null,resultContext:(data.meta&&data.meta.resultContext&&typeof data.meta.resultContext==='object')?data.meta.resultContext:null,memoryPresentation:(data.meta&&data.meta.memoryPresentation&&typeof data.meta.memoryPresentation==='object')?data.meta.memoryPresentation:null,memoryComparison:(data.meta&&data.meta.memoryComparison&&typeof data.meta.memoryComparison==='object')?data.meta.memoryComparison:null,recovery:recovery,routerShadow:null,archiveHtml:'',archiveTraceHtml:traceHtml(data),archiveMeta:archiveMetaForData(data)});
+    window.__ceZuzuConversationV26.push({turnId:turnId,turnSeq:Number(data.turnSeq||(data.meta&&data.meta.turnSeq)||conversationTurnNumber)||conversationTurnNumber,user:prompt.slice(0,700),assistant:String(data.spokenAnswer||data.answer||'').slice(0,1200),assistantTail:String(data.spokenAnswer||data.answer||'').slice(-700),assistantWritten:String(data.answer||'').slice(0,1800),title:String(data.title||'').slice(0,160),provider:String(data.provider||'').slice(0,80),intent:String(data.meta&&data.meta.intent||'').slice(0,120),tools:Array.isArray(data.meta&&data.meta.tools)?data.meta.tools.slice(0,6):[],selectedEventId:rec.selectedEventId||selectedEventId(),conversationContext:null,pendingAction:(data.meta&&data.meta.pendingAction&&typeof data.meta.pendingAction==='object')?data.meta.pendingAction:null,resultContext:(data.meta&&data.meta.resultContext&&typeof data.meta.resultContext==='object')?data.meta.resultContext:null,memoryPresentation:(data.meta&&data.meta.memoryPresentation&&typeof data.meta.memoryPresentation==='object')?data.meta.memoryPresentation:null,memoryComparison:(data.meta&&data.meta.memoryComparison&&typeof data.meta.memoryComparison==='object')?data.meta.memoryComparison:null,recovery:recovery,routerShadow:null,archiveHtml:'',archiveTables:archiveTablesForLocalTurn(turnId,data),archiveTraceHtml:traceHtml(data),archiveMeta:archiveMetaForData(data)});
     if(window.__ceZuzuConversationV26.length>ZUZU_LOCAL_HISTORY_LIMIT)window.__ceZuzuConversationV26=window.__ceZuzuConversationV26.slice(-ZUZU_LOCAL_HISTORY_LIMIT);
     saveZuzuConversation();window.__ceZuzuLastSpokenAnswer=data.spokenAnswer;
     try{document.dispatchEvent(new CustomEvent('ce:zuzu-voice-bridge-response',{detail:{prompt:prompt,turnId:turnId,spokenAnswer:data.spokenAnswer,answer:data.answer}}));}catch(_){ }

@@ -6741,7 +6741,7 @@ async function v26ToolEventPeople(tool,state,selectedEventId){
   ].filter(t=>t.rows.length)};
 }
 async function v26ToolParticipation(tool,state){
-  const r=tool.resolvedPerson || v26ResolvePersonFamily(state,tool.person); if(!r.ok)throw new Error(r.ambiguous?`«${tool.person}» puede ser varias personas: ${r.candidates.map(x=>x.nombre).join(' / ')}`:`No encuentro a «${tool.person}».`);
+  const r=v26ResolvePersonFamily(state,tool.person); if(!r.ok)throw new Error(r.ambiguous?`«${tool.person}» puede ser varias personas: ${r.candidates.map(x=>x.nombre).join(' / ')}`:`No encuentro a «${tool.person}».`);
   const ids=new Set(r.ids),h=v26PersonHistoryHelpers(state),eventMap=h.eventMap,rows=[];const seen=new Set();
   for(const c of arr(state?.colaboradores).filter(x=>ids.has(trim(x?.personaId||x?.persona_id)))){
     const eid=trim(c?.eventId||c?.event_id),pid=trim(c?.personaId||c?.persona_id),ev=eventMap.get(eid)||{};const sig=`${eid}|${pid}`;if(!eid||seen.has(sig))continue;seen.add(sig);const inc=h.income(c);const registered=trim(h.people.get(pid)?.nombre)||inc.identity.name;
@@ -6751,7 +6751,7 @@ async function v26ToolParticipation(tool,state){
   return{id:tool.id,name:tool.name,ok:true,title:`Eventos de ${r.nombre}`,facts:{person:r.nombre,query:trim(tool.person),identity_key:r.identity_key||canonicalNameKey(r.nombre),identity_kind:r.identity_kind||'person',event_count:eventCount,matched_entities:r.names,canonical_representations:r.names,composite_expansion:r.expanded,shared_pair_warning:trim(r.shared_pair_warning)},facts_schema:{person:v26TextSchema('Identidad canónica resuelta'),event_count:v26CountSchema('eventos','Eventos únicos vinculados a cualquiera de sus representaciones'),canonical_representations:v26TextSchema('Nombres/parejas vinculados a esta identidad')},provenance:'ControlEvent · hechos canónicos',tables:[v26Table('events',`Eventos en los que aparece ${r.nombre}`,rows,{Evento:v26TextSchema('Evento'),'Fecha inicio':v26DateSchema(),'Fecha fin':v26DateSchema(),'Registrado como':v26TextSchema('Nombre exacto del registro, incluida pareja si procede'),'Estado ingreso':v26StatusSchema('Situación del ingreso'),Número:v26CountSchema('personas','Número del registro')})]};
 }
 async function v26ToolPersonDossier(tool,state,selectedEventId=''){
-  const r=v26ResolvePersonFamily(state,tool.person); if(!r.ok)throw new Error(r.ambiguous?`«${tool.person}» puede ser varias personas: ${r.candidates.map(x=>x.nombre).join(' / ')}`:`No encuentro a «${tool.person}».`);
+  const r=tool.resolvedPerson || v26ResolvePersonFamily(state,tool.person); if(!r.ok)throw new Error(r.ambiguous?`«${tool.person}» puede ser varias personas: ${r.candidates.map(x=>x.nombre).join(' / ')}`:`No encuentro a «${tool.person}».`);
   const scope=trim(tool?.scope)||'all_events';let scopeEvent=null,allowedEventIds=null;
   if(scope==='active_event'||scope==='named_event'){const er=v26ResolveEvent(state,selectedEventId,tool.event,scope);if(!er.ok)throw new Error(er.error);scopeEvent=er;allowedEventIds=new Set([trim(er.id)]);}
   const inScope=eid=>!allowedEventIds||allowedEventIds.has(trim(eid));
@@ -21252,6 +21252,26 @@ function v61FullEventReport(state,eventId){
    {Indicador:'Ingresos',Valor:fmt(s.ingresosTotal)},{Indicador:'Compras realizadas',Valor:fmt(s.comprasReales)},{Indicador:'Compras pendientes',Valor:fmt(s.comprasPendientes)},{Indicador:'Donaciones valoradas',Valor:fmt(s.donacionesValor)},{Indicador:'LG pendientes',Valor:managementAvailable?String(taskRows.length-tasksDone):'No disponible'}]};
  return{answer:paragraphs.join('\n\n'),charts:charts.filter(x=>x.values.length>0),tables:[summaryTable],stats:{purchases:purchases.length,donations:donations.length,incomes:incomes.length,tasks:managementAvailable?taskRows.length:null,managementAvailable,bank:hasBank}};
 }
+function v61EventRoster(state, event, mode) {
+  const eventId = trim(event.id);
+  if (mode !== 'registered') {
+    const attendance = buildCanonicalAttendance(state, [eventId]).porEvento[0];
+    const people = mode === 'absent' ? attendance.sociosNoAsistentes : attendance.sociosAsistentes;
+    return people.map(row => ({ 'Socio o ficha conjunta': row.nombre, Personas: row.personas }));
+  }
+
+  const { identity } = v26PersonHistoryHelpers(state);
+  const seen = new Map();
+  for (const row of arr(state.colaboradores)) {
+    if (trim(row.eventId || row.event_id) !== eventId) continue;
+    const person = identity(row);
+    if (norm(person.range) !== 'socio' || !person.name || /^z[\s_-]*de/i.test(person.name)) continue;
+    const key = trim(row.personaId || row.persona_id) || person.name;
+    seen.set(key, { 'Socio o ficha conjunta': person.name });
+  }
+  return [...seen.values()].sort((a, b) => a['Socio o ficha conjunta'].localeCompare(b['Socio o ficha conjunta'], 'es'));
+}
+
 async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace=[],conversationHistory=[],voiceConversation=false,usuarioLogado,user,authUser,ce_acceso,clientNowIso,clientLocalDateTime,clientTimeZone,conversationLanguage='es-ES',externalSignal=null,conversationId='',readBank=exportBankData,readManagement=eventId=>eventId?listHitos(eventId):listAllHitosState()}={}){
  const started=Date.now(),model=(configuredGeminiModelsForTask('zuzu-structured')[0]||'gemini-2.5-flash-lite'),state=attachLoggedUserFix10((await statePromise)||{},{usuarioLogado,user,authUser,ce_acceso});state.usuarioLogado=usuarioLogado||user||authUser||ce_acceso||state.usuarioLogado;
  delete state._v6BankSnapshot;
@@ -21269,7 +21289,7 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
  });
  const currentEvent = v26EventById(state, selectedEventId);
  const question = ' ' + normalizedIntentText(userPrompt) + ' ';
- const allNamedEvents = (intent.person || intent.narrative || intent.weather || intent.bank || reportRequested) ? arr(state.eventos).filter(event => {
+ const allNamedEvents = (intent.person || intent.roster || intent.profile || intent.narrative || intent.weather || intent.bank || reportRequested) ? arr(state.eventos).filter(event => {
    const name = normalizedIntentText(event?.titulo);
    return name && question.includes(' ' + name + ' ');
  }) : [];
@@ -21281,7 +21301,8 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
    return result('Hay más de un evento que coincide. Indica el nombre completo del evento que quieres consultar.', { status: 'ambiguous' });
  }
  if (namedEvents.length === 1) selectedEventId = trim(namedEvents[0].id);
- const event = namedEvents[0] || currentEvent;
+ const event = namedEvents[0] || (intent.rosterFollow && !intent.active
+   ? v26EventById(state, previous.rosterEventId) : currentEvent);
  const bankRole = trim(state.usuarioLogado?.nivel || state.usuarioLogado?.Nivel).toUpperCase();
  const mayReadBank = ['GD', 'RW'].includes(bankRole) ||
    (bankRole === 'RO' && norm(event?.situacion) === 'finalizado');
@@ -21293,7 +21314,51 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
    const actor = state.usuarioLogado || {};
    if (!trim(actor.identificacion)) return result('Vuelve a iniciar sesión para comprobar tu identidad.', { status: 'permission_denied' });
    return result('Nombre registrado: ' + (trim(actor.nombre) || 'sin registrar') +
-     '. Identificación de usuario: ' + actor.identificacion + '. La ficha de acceso no tiene un campo de alias.');
+     '. Identificación de usuario: ' + actor.identificacion + '.', { personContext: previous });
+ }
+
+ if (intent.assistantIdentity && !intent.person && !intent.roster && !intent.bank &&
+     !intent.weather && !intent.narrative && !reportRequested) {
+   return result('Me llamo Zuzu. Soy el asistente de Control Event.', { personContext: previous });
+ }
+
+ if ((intent.roster || intent.rosterFollow) && !intent.bank && !intent.weather && !intent.narrative && !reportRequested) {
+   if (!event) return result('Selecciona el evento del que quieres ver los socios.', { status: 'insufficient_data' });
+   const mode = intent.roster ? intent.rosterMode : previous.rosterMode;
+   const rosterContext = { ...previous, rosterMode: mode, rosterEventId: trim(event.id), awaitingPerson: false };
+   const rows = v61EventRoster(state, event, mode);
+   const name = trim(event.titulo) || 'el evento seleccionado';
+   const label = { registered: 'Socios registrados', attending: 'Socios asistentes', absent: 'Socios no asistentes' }[mode];
+   if (!rows.length) return result('No encontré fichas en «' + label.toLowerCase() + '» para ' + name + '.',
+     { status: 'no_matches', personContext: rosterContext });
+   const count = mode === 'registered' ? rows.length : rows.reduce((total, row) => total + row.Personas, 0);
+   const unit = mode === 'registered' ? (count === 1 ? ' ficha' : ' fichas') : (count === 1 ? ' persona' : ' personas');
+   const title = label + ' · ' + name;
+   return result(title + '. ' + count + unit + ' según Control Event. La lista se muestra en la tabla.',
+     { title, tables: [{ key: 'event-member-roster', title, columns: Object.keys(rows[0]), rows }], personContext: rosterContext });
+ }
+
+ if (intent.profile && !intent.narrative && !intent.weather && !intent.bank && !reportRequested) {
+   const query = intent.subject || previous.subjectQuery || '';
+   const match = resolveZuzuPerson(state, query, previous.personId);
+   if (match.status === 'ambiguous') {
+     const choices = match.candidates.map(p => p.nombre + ' (' + (p.personaCodigo || p.id) + ')').join(', ');
+     return result('Coinciden varias fichas: ' + choices + '. Indica el nombre completo o el identificador de la ficha.',
+       { status: 'ambiguous', personContext: { subjectQuery: query, awaitingPerson: true, focus: 'profile' } });
+   }
+   const rosterContext = event ? { rosterMode: 'registered', rosterEventId: trim(event.id) } : {};
+   const offer = event ? ' ¿Quieres que te muestre el listado de socios registrados en ' + trim(event.titulo) + '?' : '';
+   if (match.status !== 'ok') {
+     const message = 'No pude verificar «' + query + '» con los nombres y alias del catálogo.';
+     return result(message + (intent.saysMember ? offer : ' Puedes indicarme el nombre con el que figura en Control Event.'),
+       { status: 'no_matches', personContext: { subjectQuery: query, awaitingPerson: !intent.saysMember,
+         focus: 'profile', ...(intent.saysMember ? rosterContext : {}) } });
+   }
+   const person = match.person, name = trim(person.nombre), rank = trim(person.rango);
+   const answer = name + ' figura en el catálogo' + (rank ? ' con el rango «' + rank + '»' : ' sin rango indicado') + '.';
+   return result(answer + (intent.saysMember ? offer : ''), { personContext: {
+     personId: trim(person.id), focus: 'profile', ...(intent.saysMember ? rosterContext : {})
+   } });
  }
 
  if ((intent.bank || reportRequested) && event && mayReadBank){
@@ -21494,6 +21559,7 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
      arr(node.params?.projections).some(field => /^(?:bank_|income_document_|has_reconciliation)/.test(field)));
    if (usesBank && !state._v6BankSnapshot) return result('La consulta necesita datos bancarios. Indica el evento y el aspecto bancario que quieres consultar.', { status: 'source_unavailable' });
    const out=v6ExecutePipeline(state,pipe,{selectedEventId}),id=`EV-${Date.now().toString(36).toUpperCase()}`;
+   const explicitTable = intent.listRequest && (!out.view?.view_type || out.view.view_type === 'table');
    const sortNode=[...arr(pipe)].reverse().find(n=>trim(n?.primitive)==='SORT_LIMIT'),orderBy=arr(sortNode?.params?.sort_by).map(x=>({field:trim(x?.field),direction:trim(x?.direction)})).filter(x=>x.field&&x.direction);
    const directRowLimit=Number(CONTROL_EVENT_V6_DOMAIN_MANIFEST?.limits?.max_direct_rows)||50,overflow=out.rows.length>directRowLimit;
    const schema={columns:Object.keys(out.rows[0]||{}),available_fields:Object.keys(out.backingRows[0]||{}),row_count:out.rows.length,order_by:orderBy};
@@ -21502,6 +21568,17 @@ async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace
    if(overflow){resolvedMaterials[id]={status:'DATA_VOLUME_EXCEEDED',total_rows:out.rows.length,max_direct_rows:directRowLimit,suggestion:'Acota el conjunto con FILTER o SORT_LIMIT antes de solicitar lectura directa.'};table={key:id,title:`Resultado · ${out.entity||'datos'}`,columns:['status','total_rows','max_direct_rows'],rows:[resolvedMaterials[id]]};}
    else{resolvedMaterials[id]={status:'CERTIFIED_DATASET',schema:{columns:schema.columns,row_count:schema.row_count,order_by:schema.order_by,scalar_fidelity:'EXACT',row_sequence_fidelity:'EXACT'},rows:out.rows};table={key:id,title:trim(out.view?.title)||`Resultado · ${out.entity||'datos'}`,columns:schema.columns,rows:out.rows};const chart=v6ChartSpec(out.backingRows,out.view);if(chart)charts=[chart];}
    const threads1=v6ApplyThread(prevThreads,decision.thread_mutation,id,overflow?null:out.view);
+   if (explicitTable) {
+     const limit = 500, rows = out.rows.slice(0, limit);
+     const title = trim(out.view?.title) || 'Listado de Control Event';
+     const answer = !rows.length ? 'No encontré registros para la lista solicitada.'
+       : out.rows.length > limit ? 'La tabla muestra ' + limit + ' de ' + out.rows.length + ' registros.'
+       : 'La tabla muestra ' + rows.length + (rows.length === 1 ? ' registro.' : ' registros.');
+     return v6Finish({ answer, model, started, calls, flowTrace, conversationId, conversationLanguage,
+       decision, threads: threads1, ledger, store, tables: rows.length ? [{ key: id, title, columns: schema.columns, rows }] : [],
+       charts: [], voiceConversation, state, clientTimeZone, clientNowIso });
+   }
+
    packet=v6ContextPacket({userPrompt,history:[...conversationHistory,{user:userPrompt,assistant:'',resultContext:{v6:true,threads_graph:threads1,evidence_ledger:ledger,evidence_store:store}}],state,selectedEventId,conversationLanguage,clientNowIso:clientNowIso||clientLocalDateTime,clientTimeZone,resolvedMaterials,runtimePhase:'SYNTHESIS'});let finalDecision=await v6GeminiDecision(packet,flowTrace,model,externalSignal,'V6 · SÍNTESIS CERTIFICADA','SYNTHESIS');calls++;const showMaterial=arr(pipe).some(n=>trim(n?.primitive)==='VISUALIZE');return v6Finish({answer:finalDecision.assistant_response.reply,model,started,calls,flowTrace,conversationId,conversationLanguage,decision:finalDecision,threads:v6ApplyThread(threads1,finalDecision.thread_mutation),ledger,store,tables:showMaterial&&table?[table]:[],charts:showMaterial?charts:[],voiceConversation,state,clientTimeZone,clientNowIso});
  }
 
@@ -21517,7 +21594,7 @@ function v6Finish({answer='',model,started,calls,flowTrace,conversationId,conver
 export async function runZuzuVNextUserTurn(input={}){
  const flowTrace=[],userPrompt=trim(input?.prompt);if(!userPrompt){const e=new Error('Escribe una pregunta o petición para Zuzu.');e.status=400;throw e;}if(userPrompt.length>3000){const e=new Error('El prompt es demasiado largo. Resume la petición.');e.status=413;throw e;}
  const intent = planZuzuSources(userPrompt, v6LastContext(input?.conversationHistory).personContext);
- const identityOnly = intent.identity && !intent.person && !intent.weather && !intent.narrative && !intent.bank && !v61WantsFullReport(userPrompt);
+ const identityOnly = (intent.identity || intent.assistantIdentity) && !intent.person && !intent.weather && !intent.narrative && !intent.bank && !v61WantsFullReport(userPrompt);
  const lightweight = (intent.weather || intent.narrative) && !intent.person && !intent.bank && !v61WantsFullReport(userPrompt);
  const statePromise = input?.stateOverride && typeof input.stateOverride === 'object'
    ? Promise.resolve(input.stateOverride) : identityOnly ? Promise.resolve({}) : getState({parallel:true,boot:lightweight});

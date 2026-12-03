@@ -26,3 +26,11 @@ Comprobaciones heredadas que pasaron:
 Se actualizaron tres comprobaciones estáticas que exigían una cadena de versión fija, una llamada directa al lector global de gestión o exactamente 60 filas de histórico en todo dispositivo. Ahora verifican el versionado de recursos, la inyección del lector de gestión y los tamaños de página vigentes. Se conservaron los demás controles de esos scripts.
 
 Los casos anteriores no sustituyen una prueba de integración con cuentas, datos y storage del proyecto. Quedan pendientes el inicio de sesión completo contra las tablas reales, la comprobación contable con los datos del usuario y la validación de textos de Gemini y de previsiones reales de Open-Meteo. Tampoco se verificó un despliegue en Vercel. No se conectó ni escribió en la base de datos del usuario.
+
+## Revisión 2 · Regresión del PDF de conversación
+
+Se reprodujeron las diez preguntas del PDF en orden, con fichas, alias e ingresos sintéticos. Se verificó que el primer «sí» ya devuelve la tabla, que los seguimientos conservan el evento y que «¿Dónde está?» vuelve a mostrarla. La secuencia se resolvió con cero llamadas a Gemini y cero lecturas bancarias.
+
+Se comprobó también que una lista con 54 fichas conserva las 54 aunque el usuario sugiera 35, que una afirmación del usuario no convierte un rango sin verificar en un dato del catálogo y que una consulta FETCH sin VISUALIZE devuelve la tabla cuando se pide expresamente. La prueba del renderizador de exportación comprobó que las 34 filas de la lista sintética aparecen en el HTML que se imprime como PDF.
+
+El comando `npm run test:zuzu-v61-event-sources` ejecuta diez pruebas, cinco de la entrega inicial y cinco de esta revisión. La reproducción usa datos sintéticos. El recuento real del evento depende de sus fichas registradas en Supabase.

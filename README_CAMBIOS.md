@@ -27,3 +27,11 @@ La actualización parte del ZIP de Control Event del 2 de diciembre de 2026. La 
 4. Comprueba en esa rama un evento autorizado con incidencias conocidas y contrasta ingresos, compras, donaciones y conciliación con la versión vigente antes de fusionar. Esta actualización no requiere ejecutar SQL.
 
 Para arrancar con las tablas reales en local, usa `npm run dev:supabase` con tus variables en un `.env` local. El ZIP incluye únicamente la plantilla.
+
+## Revisión 2 · Conversación y listados de Zuzu
+
+Tras revisar el PDF de conversación, se añadió la búsqueda de fichas ante «¿sabes quién es…?», incluida la errata «quién en». La identidad de Zuzu se responde de forma local. El turno «es un socio» comprueba el rango en el catálogo, y un «sí» posterior muestra el listado ofrecido para ese evento.
+
+El listado de socios registrados se obtiene de las fichas vinculadas al evento y del rango histórico disponible. Los recuentos se calculan sobre esos registros. Las peticiones expresas de asistencia siguen usando la fuente canónica de asistencia. La tabla tiene un significado distinto según el listado solicitado: fichas registradas o personas asistentes.
+
+Una petición de lista resuelta con un pipeline de datos puede mostrar la tabla aunque el plan no incluya la operación VISUALIZE. Las tablas de turnos locales quedan disponibles en el historial y al exportar el PDF de la conversación. Los turnos anteriores a esta revisión que no guardaron tabla no se reconstruyen al exportar.
