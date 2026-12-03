@@ -1,8 +1,6 @@
 /* ControlEvent v6_1-exp BANK4.9 · autoridad persistente En saldo + lupa temporal independiente. */
 (function(root){
   'use strict';
-  const scheduleFrame = root.requestAnimationFrame.bind(root);
-  const cancelFrame = root.cancelAnimationFrame.bind(root);
   if(root.__ceV24BankReconciliation) return;
   root.__ceV24BankReconciliation = true;
 
@@ -45,7 +43,7 @@
     ticketMovement:null, tickets:[], ticketOriginalLinks:[], incomeMovement:null, incomes:[], openGestureAt:0, lastAction:'', lastActionAt:0, readOnly:false,
     lastBodyScroll:0, pendingFocusId:'', noticeLocked:false, sort:'DESC', dateFrom:'', dateTo:'',
     page:1, pageSize:60, dataRevision:0, filteredCacheKey:'', filteredCacheRows:[], searchTimer:0, renderFrame:0,
-    loadSeq:0, loadController:null, totalPages:1, balanceChartOpen:false, bankHistoryOpen:false, bankHistoryPage:1, bankHistoryPageSize:root.matchMedia('(pointer: coarse), (max-width: 760px)').matches ? 30 : 60, bankHistorySortField:'executedAt', bankHistorySortDirection:'desc',
+    loadSeq:0, loadController:null, totalPages:1, balanceChartOpen:false, bankHistoryOpen:false, bankHistoryPage:1, bankHistoryPageSize:60, bankHistorySortField:'executedAt', bankHistorySortDirection:'desc',
     balanceChartMagnifier:{key:'',panes:{history:null,zoom:null}},
     historyIncomeCache:new Map(),historyIncomeRequest:0
   };
@@ -105,8 +103,7 @@
     ['ceTooltipV21','ceTooltipV196','ceTooltipV1952','ceTooltipV190','ceTooltipV181'].forEach(id=>{const tip=$(id);if(tip)tip.style.display='none';});
   }
   function prepareEntry(node){
-    if(!node || node.dataset.ceBankPrepared === '1') return;
-    node.dataset.ceBankPrepared = '1';
+    if(!node) return;
     purgeTooltip(node);
     node.classList.add('ce-bank-entry');
     node.setAttribute('aria-label','Abrir Cuadre Banco');
@@ -145,7 +142,7 @@
     notice(message,'warning',true);
     return true;
   }
-  function installDom({ mountOverlay = false } = {}){
+  function installDom(){
     let desktop=$('btnOpenBankReconciliation');
     if(!desktop){
       const footer=document.querySelector('.footer .footer-inner');
@@ -158,7 +155,7 @@
       }
     }
     prepareEntry(desktop);
-    if(mountOverlay && !$('ceBankOverlay')){
+    if(!$('ceBankOverlay')){
       const overlay=document.createElement('div');
       overlay.id='ceBankOverlay'; overlay.className='ce-bank-overlay hidden';
       overlay.innerHTML=`<section class="ce-bank-window" role="dialog" aria-modal="true" aria-labelledby="ceBankTitle">
@@ -212,11 +209,10 @@
     }
     installCommandFirewall();
     installCommandCapture();
-    if (mountOverlay) {
-      ensureInteractive();
-      wireCommandControls();
-    }
+    ensureInteractive();
+    wireCommandControls();
     installMobileEntry();
+    document.querySelectorAll('.ce-bank-entry').forEach(prepareEntry);
     applyRole();
   }
   function installMobileEntry(){
@@ -374,7 +370,7 @@
     document.querySelectorAll('.ce-bank-entry').forEach(node=>{
       node.classList.toggle('hidden',!show); node.style.display=show?'':'none'; node.disabled=!show; node.setAttribute('aria-hidden',show?'false':'true');
     });
-    if(!show && document.body.classList.contains('ce-bank-open')) close();
+    if(!show && !$('ceBankOverlay')?.classList.contains('hidden')) close();
   }
   function notice(message,type='',lock=false){
     const node=$('ceBankNotice'); if(!node) return;
@@ -387,8 +383,8 @@
     store.filteredCacheKey=''; store.filteredCacheRows=[];
   }
   function scheduleBodyRender(focusAfter=false){
-    if(store.renderFrame) cancelFrame(store.renderFrame);
-    store.renderFrame=scheduleFrame(()=>{
+    if(store.renderFrame) cancelAnimationFrame(store.renderFrame);
+    store.renderFrame=requestAnimationFrame(()=>{
       store.renderFrame=0;
       renderBody();
       if(focusAfter) focusBody();
@@ -414,13 +410,13 @@
     return id;
   }
   async function open(){
+    installDom();
     if(!hasBankRole()){ alert(level()==='RO'?'Los usuarios RO solo pueden consultar Cuadre Banco cuando el evento está Finalizado.':'Cuadre Banco no está disponible para este usuario.'); return false; }
     const eventId=currentEventReady(); if(!eventId) return false;
-    installDom({ mountOverlay: true });
     if(store.eventId!==eventId){ store.eventId=eventId; store.accountId=''; store.filter='TODOS'; store.search=''; store.sort='DESC'; store.dateFrom=''; store.dateTo=''; store.page=1; store.data=null; invalidateMovementCache(); }
     const overlay=$('ceBankOverlay');
     ensureInteractive(); overlay.classList.remove('hidden');
-    scheduleFrame(()=>{overlay.classList.add('visible');ensureInteractive();});
+    requestAnimationFrame(()=>{overlay.classList.add('visible');ensureInteractive();});
     document.body.classList.add('ce-bank-open'); document.body.style.overflow='hidden';
     await load({force:false});
     focusBody();
@@ -468,7 +464,7 @@
       if(store.readOnly||data?.event?.finalized===true) store.filter='INCLUIDOS';
       store.dateFrom=text(data?.period?.dateFrom); store.dateTo=text(data?.period?.dateTo);
       render();
-      scheduleFrame(()=>restorePosition(preserveMovementId,preserveScroll));
+      requestAnimationFrame(()=>restorePosition(preserveMovementId,preserveScroll));
     }catch(error){
       if(error?.name==='AbortError'||seq!==store.loadSeq) return;
       if(!store.data){
@@ -984,43 +980,30 @@
     }
   }
   function bankHistoryRows(){
-    if (store.historySource?.data === store.data) return store.historySource;
     const currentById=new Map(arr(store.data?.movements).map(row=>[String(row.id),row]));
-    let first = null, last = null;
-    const rows = arr(store.data?.balanceTimeline).flatMap(row=>{
-      const historyTime = parseMoment(row.executedAt);
-      if (!(historyTime > 0)) return [];
-      if (!first || historyTime < first.time) first = { row, time: historyTime };
-      if (!last || historyTime > last.time) last = { row, time: historyTime };
+    return arr(store.data?.balanceTimeline).filter(row=>parseMoment(row.executedAt)>0).map(row=>{
       const current=currentById.get(String(row.id));
-      if(!current)return [{ ...row, historyTime }];
-      return [{...row, historyTime,
+      if(!current)return {...row,incomeLinks:mergeHistoryLinks(row.incomeLinks,store.historyIncomeCache.get(String(row.id)),link=>`${text(link?.eventId)}|${text(link?.id||link?.incomeId)}`)};
+      return {...row,
         displayLinks:mergeHistoryLinks(row.displayLinks,current.displayLinks||current.links,link=>`${text(link?.eventId)}|${text(link?.ticketCode)}`),
-        incomeLinks:mergeHistoryLinks(row.incomeLinks,current.incomeLinks,link=>`${text(link?.eventId)}|${text(link?.id||link?.incomeId)}`)
-      }];
+        incomeLinks:mergeHistoryLinks(mergeHistoryLinks(row.incomeLinks,current.incomeLinks,link=>`${text(link?.eventId)}|${text(link?.id||link?.incomeId)}`),store.historyIncomeCache.get(String(row.id)),link=>`${text(link?.eventId)}|${text(link?.id||link?.incomeId)}`)
+      };
     });
-    store.historySource = { data: store.data, rows, first: first?.row, last: last?.row };
-    return store.historySource;
   }
-  function bankHistorySortRows(source){
+  function bankHistorySortRows(rows){
     const field=text(store.bankHistorySortField||'executedAt');
     const direction=text(store.bankHistorySortDirection||'desc').toLowerCase()==='asc'?1:-1;
-    const sortKey = field + ':' + direction;
-    if (source.sortKey === sortKey) return source.sorted;
-    const collator = new Intl.Collator('es', {numeric:true, sensitivity:'base'});
-    source.sortKey = sortKey;
-    source.sorted = [...source.rows].sort((a,b)=>{
+    return [...rows].sort((a,b)=>{
       let av,bv;
       if(field==='description'){
-        const cmp=collator.compare(text(a.description), text(b.description));
-        return cmp*direction || b.historyTime-a.historyTime;
+        av=text(a.description).toLocaleLowerCase('es');bv=text(b.description).toLocaleLowerCase('es');
+        const cmp=av.localeCompare(bv,'es',{numeric:true,sensitivity:'base'});return cmp*direction||((parseMoment(a.executedAt)-parseMoment(b.executedAt))*-1);
       }
       if(field==='amount'){av=num(a.amount);bv=num(b.amount);}
       else if(field==='bankBalance'){av=num(a.bankBalance);bv=num(b.bankBalance);}
-      else {av=a.historyTime;bv=b.historyTime;}
+      else {av=parseMoment(a.executedAt);bv=parseMoment(b.executedAt);}
       return (av===bv?String(a.id).localeCompare(String(b.id)):(av-bv))*direction;
     });
-    return source.sorted;
   }
   function bankHistorySortIndicator(field){
     if(text(store.bankHistorySortField)!==field)return '';
@@ -1104,15 +1087,13 @@
   }
   function renderBankHistory(){
     const chartOverlay=$('ceBankBalanceChartOverlay');if(!chartOverlay)return;
-    const source=bankHistoryRows(), rows=bankHistorySortRows(source);
+    const rows=bankHistorySortRows(bankHistoryRows());
     const totalPages=Math.max(1,Math.ceil(rows.length/store.bankHistoryPageSize));
     store.bankHistoryPage=Math.max(1,Math.min(totalPages,store.bankHistoryPage));
     const pageStart=(store.bankHistoryPage-1)*store.bankHistoryPageSize;
-    const visibleRows=rows.slice(pageStart,pageStart+store.bankHistoryPageSize).map(row => ({
-      ...row, incomeLinks: mergeHistoryLinks(row.incomeLinks, store.historyIncomeCache.get(String(row.id)),
-        link => text(link?.eventId) + '|' + text(link?.id || link?.incomeId))
-    }));
-    const { first, last } = source;
+    const visibleRows=rows.slice(pageStart,pageStart+store.bankHistoryPageSize);
+    const first=rows.reduce((best,row)=>!best||parseMoment(row.executedAt)<parseMoment(best.executedAt)?row:best,null);
+    const last=rows.reduce((best,row)=>!best||parseMoment(row.executedAt)>parseMoment(best.executedAt)?row:best,null);
     const account=chartAccountLabel();
     let view=$('ceBankHistoryOverlay');
     const previousScroll=view?.querySelector('.ce-bank-history-list')?.scrollTop||0;
@@ -1208,7 +1189,7 @@
     renderBalanceChart();
     overlay.classList.remove('hidden');
     overlay.setAttribute('aria-hidden','false');
-    scheduleFrame(()=>overlay.classList.add('visible'));
+    requestAnimationFrame(()=>overlay.classList.add('visible'));
   }
 
   function filteredMovements(){
@@ -1885,7 +1866,7 @@
     const modal=$('ceBankTicketModal'); if(modal&&!modal.classList.contains('hidden')&&event.target===modal){const movement=store.incomeMovement||store.ticketMovement;modal.classList.add('hidden');store.incomeMovement=null;store.ticketMovement=null;restorePosition(movement,false);}
   },true);
   document.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&document.body.classList.contains('ce-bank-open')){
+    if(event.key==='Escape'&&!$('ceBankOverlay')?.classList.contains('hidden')){
       if($('ceBankTicketPhoto')){event.preventDefault();event.stopImmediatePropagation();closeBankTicketPhoto();return;}
       if(store.bankHistoryOpen){event.preventDefault();closeBankHistory();return;}
       if(store.balanceChartOpen){event.preventDefault();closeBalanceChart();return;}
@@ -1922,7 +1903,7 @@
     }
     if(event.target?.id==='selectedEvent'){
       applyRole();
-      if(document.body.classList.contains('ce-bank-open')){
+      if(!$('ceBankOverlay')?.classList.contains('hidden')){
         const id=activeEventId();
         if(!hasBankRole()){close();return;}
         if(id&&id!==store.eventId){store.eventId=id;store.accountId='';store.filter='TODOS';store.search='';store.sort='DESC';store.dateFrom='';store.dateTo='';store.page=1;store.data=null;invalidateMovementCache();load({force:true});}
@@ -1935,17 +1916,12 @@
     clearTimeout(balanceResizeTimer);
     balanceResizeTimer=setTimeout(()=>{if(store.balanceChartOpen&&store.data)renderBalanceChart();},140);
   },{passive:true});
-  let installScheduled = false;
   const observer=root.MutationObserver?new MutationObserver(mutations=>{
     // Los cambios de paginación/búsqueda dentro del propio Cuadre Banco no deben
     // relanzar installDom ni recorrer otra vez todos sus controles.
     const external=mutations.some(mutation=>!mutation.target?.closest?.('#ceBankOverlay'));
-    if(!external || installScheduled) return;
-    installScheduled = true;
-    scheduleFrame(() => {
-      installScheduled = false;
-      installDom();
-    });
+    if(!external) return;
+    installDom(); applyRole();
   }):null;
   if(observer) observer.observe(document.documentElement,{childList:true,subtree:true});
   // Se instala ahora, antes de que carguen los bundles heredados situados después
@@ -1953,6 +1929,6 @@
   // «Revisar / modificar TKxx» en un cambio de «En saldo».
   installCommandCapture();
   document.addEventListener('DOMContentLoaded',()=>{installDom();installCommandCapture();},{once:true});
-  installDom();
+  [0,100,500,1400].forEach(ms=>setTimeout(installDom,ms));
   root.ControlEventBankReconciliation={version:VERSION,open,close,load,refresh:refreshBankData,openBalanceChart,closeBalanceChart,exportData,parseMoney:num,state:store};
 })(window);

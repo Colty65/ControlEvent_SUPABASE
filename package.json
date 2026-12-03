@@ -125,7 +125,6 @@
     "test:zuzu-clean-authority": "node scripts/fix38-clean-authority-static-regression.mjs",
     "test:v6-conversation": "node scripts/v6-conversation-first-regression.mjs",
     "test:v6-step1": "node scripts/v6-1-structured-output-regression.cjs",
-    "test:zuzu-v61-event-sources": "node --test tests/zuzu-v61-event-sources.test.js tests/zuzu-v61-dialogue-regression.test.js tests/zuzu-v61-rev2-pdf-http.test.js",
     "test:zis-authorization": "node scripts/zis-authorization-regression.mjs"
   },
   "dependencies": {

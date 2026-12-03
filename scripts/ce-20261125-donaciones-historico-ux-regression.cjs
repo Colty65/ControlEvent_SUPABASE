@@ -16,7 +16,7 @@ const checks=[
   ['Miniaturas TKxx por IntersectionObserver',bank.includes('observer.observe(button)')],
   ['No blur histórico costoso',css.includes('.ce-bank-history-overlay{backdrop-filter:none!important')],
   ['No repintar filas fuera de pantalla',css.includes('content-visibility:auto')],
-  ['Cache bust de ambos JS y CSS',/v24-cuadre-banco\.js\?v=\d{8}-[^"']+/.test(html)&&html.includes('20261125-DONATION-STATUS-4')&&html.includes('20261125-DONATION-GRID-4')],
+  ['Cache bust de ambos JS y CSS',html.includes('20261125-TICKET-FIX-4')&&html.includes('20261125-DONATION-STATUS-4')&&html.includes('20261125-DONATION-GRID-4')],
 ];
 for(const [name,passed] of checks){assert(passed,`FALLO: ${name}`);console.log('OK:',name)}
 checks.push(['Los tickets construyen sus filas con rows', bank.includes('const body=rows.length?rows.map(row=>')]);

@@ -296,14 +296,13 @@
     if(typeof window.fetch !== 'function') return;
     window.__ceV17Fix23FetchGuardInstalled = true;
     const nativeFetch = window.fetch.bind(window);
-    let bootRead;
     window.fetch = function(input, init){
       try{
         const method = txt((init && init.method) || (input && input.method) || 'GET').toUpperCase() || 'GET';
         let raw = typeof input === 'string' ? input : (input && input.url) || '';
         if(method === 'GET' && raw){
           const u = new URL(raw, window.location.origin);
-          if(u.pathname === '/api/state' && !u.searchParams.has('eventId') && !u.searchParams.has('event_id') && !u.searchParams.has('fullFallback') && !u.searchParams.has('boot')){
+          if(u.pathname === '/api/state' && !u.searchParams.has('eventId') && !u.searchParams.has('event_id') && !u.searchParams.has('fullFallback')){
             const ev = selectedId();
             if(ev){ u.searchParams.set('eventId', ev); u.searchParams.set('scope','event'); u.searchParams.set('fix23','1'); }
             else { u.searchParams.set('boot','1'); u.searchParams.set('fix23','boot'); }
@@ -313,17 +312,6 @@
           }
         }
       }catch(_){}
-      // Consolidar únicamente lecturas de arranque simultáneas. Las lecturas de
-      // eventos y los refrescos posteriores siempre consultan el servidor.
-      if (typeof input === 'string' && (!init?.method || init.method.toUpperCase() === 'GET') && !init?.signal) {
-        const url = URL.canParse && !URL.canParse(input, window.location.origin) ? null : new URL(input, window.location.origin);
-        if (url?.origin === window.location.origin && url.pathname === '/api/state' &&
-            url.searchParams.get('boot') === '1' && !url.searchParams.has('eventId') &&
-            !url.searchParams.has('event_id') && !url.searchParams.has('fullFallback')) {
-          if (!bootRead) bootRead = nativeFetch(input, init).finally(() => { bootRead = null; });
-          return bootRead.then(response => response.clone());
-        }
-      }
       return nativeFetch(input, init);
     };
   }

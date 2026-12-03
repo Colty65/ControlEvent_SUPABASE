@@ -380,7 +380,7 @@
     return s;
   }
   async function loadFreshStateFast(){
-    const fresh = await fetch('/api/state?boot=1', {cache:'no-store'});
+    const fresh = await fetch('/api/state', {cache:'no-store'});
     if(!fresh.ok) throw new Error('No se pudo cargar /api/state');
     const serverState = await fresh.json();
     return mergeStateFromServer(serverState);
