@@ -1,0 +1,14 @@
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const source=fs.readFileSync(new URL('../services/event-ai.service.js',`file://${__filename}`),'utf8');
+const begin=source.indexOf('async function runZuzuV6Agent(');
+const end=source.indexOf('function v6Finish(',begin);
+assert(begin>=0&&end>begin,'Existe la función de entrada de Zuzu v6');
+const body=source.slice(begin,end);
+const init=body.indexOf('const started=Date.now()');
+const direct=body.indexOf('await ceDirectConversationQuery(');
+const stateInit=body.indexOf('state=attachLoggedUserFix10(');
+assert(init>=0&&direct>=0&&stateInit>=0,'Conserva las inicializaciones y la consulta directa');
+assert(init<direct&&stateInit<direct,'state y started deben inicializarse antes de la consulta directa');
+assert(!body.slice(0,init).includes('ceDirectConversationQuery('),'No hay ruta directa antes de crear state');
+console.log('OK: orden de inicialización Zuzu v6 comprobado');

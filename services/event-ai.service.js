@@ -21296,9 +21296,9 @@ async function ceDirectConversationQuery({userPrompt,state,selectedEventId,conve
 }
 
 async function runZuzuV6Agent({userPrompt,statePromise,selectedEventId,flowTrace=[],conversationHistory=[],voiceConversation=false,usuarioLogado,user,authUser,ce_acceso,clientNowIso,clientLocalDateTime,clientTimeZone,conversationLanguage='es-ES',externalSignal=null,conversationId=''}={}){
+ const started=Date.now(),model=(configuredGeminiModelsForTask('zuzu-structured')[0]||'gemini-2.5-flash-lite'),state=attachLoggedUserFix10((await statePromise)||{},{usuarioLogado,user,authUser,ce_acceso});state.usuarioLogado=usuarioLogado||user||authUser||ce_acceso||state.usuarioLogado;
  const direct=await ceDirectConversationQuery({userPrompt,state,selectedEventId,conversationHistory,conversationId,started,flowTrace});
  if(direct)return direct;
- const started=Date.now(),model=(configuredGeminiModelsForTask('zuzu-structured')[0]||'gemini-2.5-flash-lite'),state=attachLoggedUserFix10((await statePromise)||{},{usuarioLogado,user,authUser,ce_acceso});state.usuarioLogado=usuarioLogado||user||authUser||ce_acceso||state.usuarioLogado;
  // v6 banking adapter: obtain the same event-scoped, read-only reconciliation used
  // by Cuadre Banco. Bank statement rows do not have a reliable event_id; the event
  // ownership lives in the reconciliation states, TK links and income associations.
